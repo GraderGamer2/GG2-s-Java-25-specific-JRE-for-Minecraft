@@ -47,6 +47,7 @@ jobs:
           key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}
           restore-keys: |
             cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-
+            cc-zen3-
       - name: Build Debian 13 toolchain container
         if: steps.resolve.outputs.build == 'true'
         run: docker build --pull --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" -t gg2-java25 -f ci/Dockerfile .
@@ -57,7 +58,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" gg2-java25 whoami
           docker run --rm --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache \
-            -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \
+            -e CCACHE_MAXSIZE=4G -e CCACHE_COMPILERCHECK=content \
             -v "$PWD:/project" gg2-java25 python3 scripts/build.py
       # The combined cache action normally saves only on success. Preserve
       # reusable inputs after failed validation as well, without publishing them.

@@ -5,9 +5,9 @@ An unofficial source-recompiled Java 25 JRE, based on the OpenJDK update source 
 ## Current implementation
 
 - GCC 14+ Debian 13 build, explicit `-march=znver3 -mtune=znver3`; no `-march=native` or PGO.
-- HotSpot Server C1/C2, O3 via upstream HIGHEST_JVM, full GCC LTO, upstream link-time section GC. O3 for libzip and libjimage via scoped source patch.
+- HotSpot Server C1/C2, O3 via upstream HIGHEST_JVM, full GCC LTO, upstream link-time section GC. R2 adds O3 libnet and full LTO/IPA-PTA for libjava, libzip, libjimage, libnet and libnio; pinned private static zlib-ng for Java compression.
 - Unified HotSpot logging off by default, opt-in via `-Xlog`. Fatal diagnostics, application logging APIs, collectors, JNI, AWT, JFR and CDS preserved.
-- Standalone jlink image without development commands, retained compiler API and broad module compatibility; locales retained pending tests.
+- Standalone jlink image without development commands, retained compiler API and broad module compatibility; US locale data in java.base, other locale data removed in R2; Unicode and charsets retained.
 - Stable upstream detection, exact source/boot pin verification, compiler-command audit, automated smoke tests, SHA-256 and matching source package.
 - GitHub Actions publishes **prerelease candidates** only after automated checks. Real Minecraft tests and benchmarks are still required; no performance gains are claimed.
 
@@ -21,4 +21,4 @@ Initial user settings: `-Xms8G -Xmx8G -XX:+UseZGC -XX:+UseCompactObjectHeaders`.
 
 ## Status
 
-Initial implementation is uncompiled at authoring time. Successful CI runs, release assets, and build reports are the evidence of successful builds, not this README.
+R1 successfully published after CI run 47519500409, and the owner reports Minecraft works. Keep R1 as the known-working fallback. R2 is an experimental candidate with additional native optimizations and packaging changes; not compiled/tested at authoring time. No measured FPS gains claimed.

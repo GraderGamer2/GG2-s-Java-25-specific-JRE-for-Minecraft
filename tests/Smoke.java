@@ -7,6 +7,7 @@ import java.nio.file.*;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.zip.*;
+import javax.imageio.ImageIO;
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -41,6 +42,25 @@ public final class Smoke {
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
             check(zip.getNextEntry() != null && Arrays.equals(data, zip.readAllBytes()), "zip");
         }
+        // Compare several compression levels, raw deflate, and streaming
+        // buffers. Exercise both compressible and incompressible content.
+        for (int level : new int[] {0, 1, 6, 9}) {
+            for (boolean raw : new boolean[] {false, true}) {
+                byte[] input = level % 2 == 0 ? new byte[256 * 1024] : data;
+                Deflater def = new Deflater(level, raw);
+                Inflater inf = new Inflater(raw);
+                var packed = new ByteArrayOutputStream();
+                try {
+                    try (var stream = new DeflaterOutputStream(packed, def, 257)) {
+                        stream.write(input);
+                    }
+                    try (var stream = new InflaterInputStream(
+                            new ByteArrayInputStream(packed.toByteArray()), inf, 131)) {
+                        check(Arrays.equals(input, stream.readAllBytes()), "deflate level " + level);
+                    }
+                } finally { def.end(); inf.end(); }
+            }
+        }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         var key = new SecretKeySpec(new byte[16], "AES");
         cipher.init(Cipher.ENCRYPT_MODE, key);
@@ -60,6 +80,12 @@ public final class Smoke {
         g.setFont(new Font("Dialog", Font.PLAIN, 12));
         g.drawString("Minecraft", 1, 20);
         g.dispose();
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        check(ImageIO.write(image, "png", png), "PNG encode");
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(png.toByteArray()));
+        check(decoded != null && decoded.getWidth() == image.getWidth()
+                && decoded.getRGB(0, 0) == image.getRGB(0, 0), "PNG decode");
+        check(java.text.NumberFormat.getNumberInstance(Locale.US).format(1234.5).equals("1,234.5"), "US locale");
         check(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames().length > 0, "fonts");
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
              Socket client = new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort());

@@ -2,8 +2,13 @@
   "baseline_tag": "jdk-25.0.5.1+2",
   "baseline_commit": "d748fac9683a445a8d76c40f132a83604df82efb",
   "baseline_boot_sha256": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
-  "revision": 1,
+  "revision": 2,
   "source_repository": "adoptium/jdk25u",
   "reference_repository": "openjdk/jdk25u",
-  "release_repository": "adoptium/temurin25-binaries"
+  "release_repository": "adoptium/temurin25-binaries",
+  "zlib_ng": {
+    "repository": "zlib-ng/zlib-ng",
+    "tag": "2.3.3",
+    "commit": "12731092979c6d07f42da27da673a9f6c7b13586"
+  }
 }

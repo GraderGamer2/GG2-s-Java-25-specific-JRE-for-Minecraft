@@ -23,6 +23,15 @@ done
 "$jre/bin/java" -Xlog:gc=info -XX:+UseG1GC -version > "$tmp/log" 2>&1
 grep -q 'Using G1' "$tmp/log"
 "$jre/bin/java" -Xlog:disable -version
+# The static zlib-ng archive must not introduce an external libz dependency.
+test -f "$jre/legal/gg2.zlib-ng/LICENSE.md"
+if readelf -d "$jre/lib/libzip.so" | grep -E '\(NEEDED\).*\[libz\.so'; then
+    echo 'Unexpected dynamic zlib dependency' >&2; exit 1
+fi
+"$jre/bin/java" --list-modules > "$tmp/modules"
+for module in jdk.localedata jdk.editpad jdk.internal.ed jdk.jstatd jdk.hotspot.agent; do
+    if grep -q "^$module@" "$tmp/modules"; then echo "Unexpected module: $module" >&2; exit 1; fi
+done
 test -f "$jre/lib/libawt_xawt.so"
 for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libfontmanager.so"; do
     # Standalone ldd does not inherit the JVM's already-loaded libjvm.so.

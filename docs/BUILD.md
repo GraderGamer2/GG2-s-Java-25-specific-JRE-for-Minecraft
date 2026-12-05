@@ -7,7 +7,7 @@ Local from repo root (on a compatible Linux x86-64 Docker host):
 python3 scripts/resolve.py
 mkdir -p .cache/ccache
 docker build --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" -t gg2-java25 -f ci/Dockerfile .
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content -v "$PWD:/project" gg2-java25 python3 scripts/build.py
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache -e CCACHE_MAXSIZE=4G -e CCACHE_COMPILERCHECK=content -v "$PWD:/project" gg2-java25 python3 scripts/build.py
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
@@ -18,3 +18,5 @@ Initial automation: push to main for build-related files, manual dispatch, daily
 The container registers the host UID/GID in passwd/group at image build time; CI verifies `whoami` before compilation. Configure also explicitly receives `--with-build-user=gg2` and a fallback USER environment variable. This fixes the first CI failure (unmapped UID 1001). The native audit applies to C/C++ translation units rather than assembly or precompiled-header generation.
 
 On failed build/validation runs, CI attempts to save a checksum-verified bootstrap and available compiler cache for subsequent attempts. Cache failures are nonfatal and do not alter release gates. The first complete source compilation took 18m38s (run 47517469652); the initial dependency audit failed after successful Java smoke tests, so no release was published.
+
+R2 uses CMake for the pinned zlib-ng dependency, runs its tests before integration, audits actual native library LTO and static zlib linkage. ccache is 4 GB and reports stats; previous compiler cache is eligible for a safe content-hashed partial restore. Whole compiled-image caching is still deferred pending exact input/provenance keying. R1 release remains published; R2 revision bump triggers one workflow.

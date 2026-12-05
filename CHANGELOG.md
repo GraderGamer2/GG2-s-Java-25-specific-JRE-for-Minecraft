@@ -1,5 +1,14 @@
 # Changelog
 
+## R2 optimization batch — unvalidated candidate
+
+- R1 published successfully (run 47519500409); owner reports Minecraft works.
+- Add private pinned static zlib-ng 2.3.3, Zen 3 O3, compatible API, upstream CTest, AVX512 disabled, corresponding source and license.
+- Add full LTO and IPA-PTA for libjava, libzip, libjimage, libnet and libnio; promote libnet to O3. Verify actual compiler/link flags and static linkage.
+- Remove US-unneeded locale module and selected developer modules; preserve Unicode, charsets and runtime APIs. Expand compression, PNG, locale, and dependency smoke tests.
+- Increase ccache to 4 GB, record cache stats and JDK build duration, use previous compiler cache fallback. Add local A/B workload harness. Document all remaining source and compiler optimization experiments.
+- R2 needs CI and real Minecraft validation; no measured performance gains claimed.
+
 ## Native dependency audit repair — 2026-12-05
 
 - Run 47517469652 successfully compiled the complete optimized JDK in 18m38s, passed the compiler-command audit, generated the JRE and compact-header CDS archives, and passed all five Java smoke executions plus CDS and explicit logging checks. Publication was blocked only by standalone ldd resolving libjvm.so outside the Java launcher context.
