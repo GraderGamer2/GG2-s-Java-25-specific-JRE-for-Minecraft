@@ -1,0 +1,7 @@
+# Benchmark protocol (real hardware required)
+
+Compare official Temurin of the exact same Java update against GG2, on Ryzen 7 7735HS with identical Debian/GNOME/Wayland session, power profile, CPU/GPU clocks, memory, mods, copied world, resource packs, render/simulation/LOD distances, VSync/FPS cap and JVM args. Do not alter existing mod configs. Use an identical test route; alternate runtime order, allow thermal stabilization, include cold startup and warmed runs, repeat at least five times. Use separate world copies for chunk generation.
+
+Record average FPS, 1% and 0.1% lows (define as inverse 99th/99.9th percentile frame time, or report tool definition), frametime percentiles/plots, startup/world-load time, chunks/sec, MSPT/TPS, Distant Horizons LOD throughput, RSS, CPU utilization, package temperature and runtime disk usage. Capture frame timing with a compatible frame profiler; integrated server and LOD metrics must come from the same mod tooling. For diagnostic GC runs explicitly enable identical -Xlog:gc*,safepoint flags on both JVMs. Do not compare a logging-enabled run with a quiet run. Test G1, ZGC, Shenandoah and Parallel separately with matched heap settings. Retain GC logs only during benchmarking.
+
+Use baseline `-Xms8G -Xmx8G -XX:+UseZGC -XX:+UseCompactObjectHeaders` first. Check flags with -XX:+PrintFlagsFinal; supported options and collector ergonomics vary. No physical benchmark results exist yet.

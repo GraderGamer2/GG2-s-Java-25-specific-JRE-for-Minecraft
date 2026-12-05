@@ -1,0 +1,71 @@
+name: Build Zen 3 Minecraft Java 25
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'upstream.json'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'ci/**'
+  workflow_dispatch:
+  schedule:
+    - cron: '43 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: java25-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve stable release and skip already published versions
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/resolve.py
+      - name: Restore verified bootstrap cache
+        if: steps.resolve.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .work/boot.tar.gz
+          key: temurin-boot-${{ steps.resolve.outputs.boot_sha256 }}
+      - name: Restore compiler cache
+        if: steps.resolve.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/ccache
+          key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}
+          restore-keys: |
+            cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-
+      - name: Build Debian 13 toolchain container
+        if: steps.resolve.outputs.build == 'true'
+        run: docker build --pull -t gg2-java25 -f ci/Dockerfile .
+      - name: Compile, audit, test and package
+        if: steps.resolve.outputs.build == 'true'
+        run: |
+          mkdir -p .cache/ccache
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache \
+            -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \
+            -v "$PWD:/project" gg2-java25 python3 scripts/build.py
+      - name: Verify release checksums
+        if: steps.resolve.outputs.build == 'true'
+        run: cd dist && sha256sum -c SHA256SUMS
+      - name: Publish tested candidate and corresponding source
+        if: steps.resolve.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.resolve.outputs.release }}
+        run: |
+          gh release create "$RELEASE" dist/* --target "$GITHUB_SHA" \
+            --title "$RELEASE | Ryzen 7 7735HS Minecraft JRE" \
+            --prerelease --latest=false \
+            --notes "Unofficial Zen 3 Java 25 build. Compiler-command audit and JVM smoke tests passed. Actual Cleanroom/Minecraft compatibility and Ryzen 7 7735HS performance are not yet validated. Includes matching modified OpenJDK source, build instructions, and SHA-256 checksums."

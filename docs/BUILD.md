@@ -1,0 +1,16 @@
+# Build and release
+
+GitHub Actions uses ubuntu-latest and a Debian 13 Docker container with GCC 14+, no developer tools distributed. Build jobs limited to 2 for LTO memory pressure. Standard runner CPU must support core Zen 3 ISA features; the actual build and smoke tests are stronger checks but cannot establish Ryzen performance. Full LTO could hit RAM/disk/time limits; inspect logs and tune job count or resource usage before considering any LTO change.
+
+Local from repo root (on a compatible Linux x86-64 Docker host):
+```sh
+python3 scripts/resolve.py
+mkdir -p .cache/ccache
+docker build -t gg2-java25 -f ci/Dockerfile .
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content -v "$PWD:/project" gg2-java25 python3 scripts/build.py
+(cd dist && sha256sum -c SHA256SUMS)
+```
+
+Resolver compares stable Temurin release tags against the Adoptium and OpenJDK source repositories; verifies initial pinned commit and boot digest, pins every resolved build to a SHA, and verifies the official bootstrap asset SHA-256. GitHub API/tag trust is not a cryptographic source signature; initial source tag is unsigned. New releases with changed patch contexts fail closed. Release metadata and package/toolchain versions are recorded in build-report.json. Debian tag and apt repositories are rolling within Debian 13, so the build is documented but not bit-reproducible. GitHub Actions caches bootstrap and compiler cache; bootstrap is always rehashed. Current revision is in upstream.json; bump revision when intentionally rebuilding an already published version. Existing published release is skipped, including manual runs. Source package contains exact patched source, original notices, build scripts and resolved metadata. Failed build/test does not reach release step.
+
+Initial automation: push to main for build-related files, manual dispatch, daily upstream check; concurrency prevents parallel publication. Candidate releases are prereleases; they are not certified or real-Minecraft-validated.
