@@ -15,3 +15,5 @@ Reviewed release source: https://github.com/adoptium/jdk25u/tree/jdk-25.0.5.1%2B
 ## Future candidates
 
 Measure -fno-semantic-interposition, -fipa-pta, -floop-nest-optimize, alignment, vector-width preferences, native library LTO, newer GCC/binutils, allocators, JIT instruction scheduling, GC barrier paths and code cache. Do not override safety-related source options. Compare at matched JVM options, same upstream version and same physical machine.
+
+Compact-header CDS variants are generated explicitly, following the reviewed upstream make/Images.gmk naming and G1 dump procedure, because the Java 25 jlink CDS plugin does not emit them. This preserves startup sharing for compact-header configurations, subject to smoke validation. See src/hotspot/share/cds/cdsConfig.cpp in the pinned upstream source.

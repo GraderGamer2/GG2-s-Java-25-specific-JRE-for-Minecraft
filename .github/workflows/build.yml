@@ -47,11 +47,12 @@ jobs:
             cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-
       - name: Build Debian 13 toolchain container
         if: steps.resolve.outputs.build == 'true'
-        run: docker build --pull -t gg2-java25 -f ci/Dockerfile .
+        run: docker build --pull --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" -t gg2-java25 -f ci/Dockerfile .
       - name: Compile, audit, test and package
         if: steps.resolve.outputs.build == 'true'
         run: |
           mkdir -p .cache/ccache
+          docker run --rm --user "$(id -u):$(id -g)" gg2-java25 whoami
           docker run --rm --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache \
             -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \

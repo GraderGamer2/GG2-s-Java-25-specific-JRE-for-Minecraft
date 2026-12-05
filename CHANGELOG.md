@@ -1,5 +1,11 @@
 # Changelog
 
+## First CI repair — 2026-12-05
+
+- First run 47517059077 failed before compilation: container UID 1001 had no passwd entry, causing OpenJDK configure to reject an empty build-user. Register host UID/GID, preflight whoami, provide explicit build-user and USER fallback.
+- Generate both compact-header CDS variants and test ZGC with compact headers and CDS; audit C/C++ translation units separately from assembly/PCH.
+- No changes to Zen 3, O3, full LTO or linker GC settings. Replacement build not yet validated.
+
 ## Initial implementation — 2026-12-05 (unvalidated)
 
 - Pinned the stable Temurin 25.0.5.1+2 source tag to d748fac9683a445a8d76c40f132a83604df82efb, verified against OpenJDK mirror.

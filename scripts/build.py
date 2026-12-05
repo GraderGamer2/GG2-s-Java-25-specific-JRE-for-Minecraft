@@ -99,7 +99,11 @@ def audit(build):
     def o3(command):
         return last_flag(command, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)") == "-O3"
     def compiles(fragment):
-        return [(p, c) for p, c in commands if fragment in p and re.search(r"(?:^|\s)-c(?:\s|$)", c)]
+        # Assembly is not compiled through the C/C++ LTO pipeline. Audit
+        # actual C/C++ translation units, not assembly or PCH generation.
+        return [(p, c) for p, c in commands if fragment in p
+                and re.search(r"(?:^|\s)-c(?:\s|$)", c)
+                and re.search(r"\.(?:c|cc|cpp)(?:[\s'\";]|$)", c)]
     jvm = compiles("libjvm")
     require(jvm, "No HotSpot compile commands captured")
     require(all(cpu_ok(c) and "-flto=auto" in c for p, c in jvm),
@@ -126,6 +130,7 @@ def build_runtime():
     jobs = min(2, os.cpu_count() or 1)
     args = ["bash", "configure", "--with-conf-name=gg2", "--with-boot-jdk=" + str(BOOT),
             "--with-debug-level=release", "--with-jvm-variants=server", "--with-toolchain-type=gcc",
+            "--with-build-user=gg2",
             "--with-extra-cflags=" + CPU, "--with-extra-cxxflags=" + CPU,
             "--with-extra-ldflags=" + CPU,
             "--with-jvm-features=link-time-opt,-opt-size",
@@ -135,6 +140,10 @@ def build_runtime():
             "--with-jobs=" + str(jobs)]
     if os.environ.get("CCACHE_DIR"):
         args.append("--enable-ccache")
+    # OpenJDK derives its default build name from USER or whoami, which
+    # may be absent when a container runs as a host numeric UID.
+    if not os.environ.get("USER"):
+        os.environ["USER"] = "gg2"
     run(*args, cwd=SOURCE)
     run("make", "CONF=gg2", "JOBS=" + str(jobs), "LOG=info", "jdk-image", cwd=SOURCE)
     build = SOURCE / "build/gg2"
@@ -151,6 +160,18 @@ def build_runtime():
     run(jdk / "bin/jlink", "--module-path", jdk / "jmods",
         "--add-modules", ",".join(modules), "--no-man-pages", "--no-header-files",
         "--generate-cds-archive", "--output", runtime)
+    # Java 25 jlink generates normal and nocoops CDS archives only.
+    # Reproduce upstream Images.gmk compact-header variants for this JRE's
+    # own module image; do not copy incompatible archives from the JDK.
+    for no_coops in (False, True):
+        suffix = "_nocoops_coh" if no_coops else "_coh"
+        archive = runtime / "lib/server" / ("classes" + suffix + ".jsa")
+        flags = ["-Xshare:dump", "-Xms128m", "-Xmx128m", "-XX:+UseG1GC",
+                 "-XX:+UseCompactObjectHeaders", "-XX:SharedArchiveFile=" + str(archive)]
+        if no_coops:
+            flags.append("-XX:-UseCompressedOops")
+        run(runtime / "bin/java", *flags)
+        require(archive.is_file() and archive.stat().st_size > 0, "Missing compact-header CDS archive")
     for p in (runtime / "bin").iterdir():
         if p.name not in KEPT_COMMANDS and (p.is_file() or p.is_symlink()):
             p.unlink()

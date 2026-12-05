@@ -19,6 +19,7 @@ done
     -javaagent:"$tmp/agent.jar" -cp "$tmp" Smoke "$tmp/libsmoke.so"
 "$jre/bin/java" -Xshare:on -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -version
+"$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -XX:+UseZGC -version
 "$jre/bin/java" -Xlog:gc=info -XX:+UseG1GC -version > "$tmp/log" 2>&1
 grep -q 'Using G1' "$tmp/log"
 "$jre/bin/java" -Xlog:disable -version
