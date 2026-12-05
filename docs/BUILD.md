@@ -16,3 +16,5 @@ Resolver compares stable Temurin release tags against the Adoptium and OpenJDK s
 Initial automation: push to main for build-related files, manual dispatch, daily upstream check; concurrency prevents parallel publication. Candidate releases are prereleases; they are not certified or real-Minecraft-validated.
 
 The container registers the host UID/GID in passwd/group at image build time; CI verifies `whoami` before compilation. Configure also explicitly receives `--with-build-user=gg2` and a fallback USER environment variable. This fixes the first CI failure (unmapped UID 1001). The native audit applies to C/C++ translation units rather than assembly or precompiled-header generation.
+
+On failed build/validation runs, CI attempts to save a checksum-verified bootstrap and available compiler cache for subsequent attempts. Cache failures are nonfatal and do not alter release gates. The first complete source compilation took 18m38s (run 47517469652); the initial dependency audit failed after successful Java smoke tests, so no release was published.

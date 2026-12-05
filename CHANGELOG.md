@@ -1,5 +1,12 @@
 # Changelog
 
+## Native dependency audit repair — 2026-12-05
+
+- Run 47517469652 successfully compiled the complete optimized JDK in 18m38s, passed the compiler-command audit, generated the JRE and compact-header CDS archives, and passed all five Java smoke executions plus CDS and explicit logging checks. Publication was blocked only by standalone ldd resolving libjvm.so outside the Java launcher context.
+- Scope LD_LIBRARY_PATH to the packaged runtime directories for ldd alone; reject genuinely unresolved dependencies and verify any resolved libjvm.so is from the packaged JRE. No change to the installed runtime or launcher environment.
+- Preserve verified bootstrap and compiler caches when compilation/validation fails, without releasing unvalidated binaries.
+- Full release pipeline and real Minecraft performance still require validation.
+
 ## First CI repair — 2026-12-05
 
 - First run 47517059077 failed before compilation: container UID 1001 had no passwd entry, causing OpenJDK configure to reject an empty build-user. Register host UID/GID, preflight whoami, provide explicit build-user and USER fallback.

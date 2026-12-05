@@ -25,7 +25,21 @@ grep -q 'Using G1' "$tmp/log"
 "$jre/bin/java" -Xlog:disable -version
 test -f "$jre/lib/libawt_xawt.so"
 for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libfontmanager.so"; do
-    ldd "$lib" > "$tmp/ldd"
-    if grep -q 'not found' "$tmp/ldd"; then cat "$tmp/ldd"; exit 1; fi
+    # Standalone ldd does not inherit the JVM's already-loaded libjvm.so.
+    # Resolve dependencies using only the packaged Java library directories
+    # plus the system loader defaults. Do not change the launch environment.
+    LD_LIBRARY_PATH="$jre/lib/server:$jre/lib" ldd "$lib" > "$tmp/ldd"
+    if grep -q 'not found' "$tmp/ldd"; then
+        printf 'Unresolved dependency in %s\n' "$lib" >&2
+        cat "$tmp/ldd" >&2
+        exit 1
+    fi
+    if grep -q 'libjvm\.so =>' "$tmp/ldd"; then
+        resolved="$(awk '$1 == "libjvm.so" && $2 == "=>" {print $3; exit}' "$tmp/ldd")"
+        if [[ "$(realpath -- "$resolved")" != "$jre/lib/server/libjvm.so" ]]; then
+            printf 'Unexpected JVM dependency in %s: %s\n' "$lib" "$resolved" >&2
+            exit 1
+        fi
+    fi
 done
 echo 'All runtime smoke checks passed.'

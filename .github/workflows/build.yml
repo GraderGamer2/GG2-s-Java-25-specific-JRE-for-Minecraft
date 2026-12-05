@@ -32,12 +32,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/resolve.py
       - name: Restore verified bootstrap cache
+        id: boot-cache
         if: steps.resolve.outputs.build == 'true'
         uses: actions/cache@v4
         with:
           path: .work/boot.tar.gz
           key: temurin-boot-${{ steps.resolve.outputs.boot_sha256 }}
       - name: Restore compiler cache
+        id: compiler-cache
         if: steps.resolve.outputs.build == 'true'
         uses: actions/cache@v4
         with:
@@ -57,6 +59,34 @@ jobs:
             -e HOME=/tmp -e CCACHE_DIR=/project/.cache/ccache \
             -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \
             -v "$PWD:/project" gg2-java25 python3 scripts/build.py
+      # The combined cache action normally saves only on success. Preserve
+      # reusable inputs after failed validation as well, without publishing them.
+      - name: Check bootstrap integrity for failure cache
+        id: failure-cache
+        if: failure() && steps.resolve.outputs.build == 'true'
+        env:
+          BOOT_SHA: ${{ steps.resolve.outputs.boot_sha256 }}
+        run: |
+          if [ -f .work/boot.tar.gz ] && printf '%s  %s\n' "$BOOT_SHA" .work/boot.tar.gz | sha256sum -c -; then
+            echo 'boot_valid=true' >> "$GITHUB_OUTPUT"
+          fi
+          if [ -d .cache/ccache ] && find .cache/ccache -type f -print -quit | grep -q .; then
+            echo 'compiler_present=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save verified bootstrap after failure
+        if: failure() && steps.failure-cache.outputs.boot_valid == 'true' && steps.boot-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .work/boot.tar.gz
+          key: temurin-boot-${{ steps.resolve.outputs.boot_sha256 }}
+      - name: Save compiler cache after failure
+        if: failure() && steps.failure-cache.outputs.compiler_present == 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ccache
+          key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify release checksums
         if: steps.resolve.outputs.build == 'true'
         run: cd dist && sha256sum -c SHA256SUMS
