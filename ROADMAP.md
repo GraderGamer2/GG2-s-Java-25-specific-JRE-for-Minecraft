@@ -10,7 +10,8 @@
 - [x] Implement R2 native LTO + IPA-PTA for five Java base libraries, O3 libnet, pinned private zlib-ng, US-only locale and targeted developer-module pruning, 4 GB ccache, additional smoke coverage and local benchmark harness.
 - [x] Verify R2 build, all release gates and publication (run 47523708839).
 - [x] Implement consolidated R3: HotSpot IPA/vector/alignment/loop passes, AWT/fontmanager LTO, scoped jimage semantic interposition, source/Docker/exact JDK caches, demo omission, placeholder removal, targeted jtreg, graphical smoke and local runtime/compiler tuning harness.
-- [ ] Verify R3 compilation, all release gates, actual Minecraft, and R1/R2/R3 comparison.
+- [x] Verify R3 source compilation, native flags, zlib-ng tests and runtime/graphical smoke (run 47527830780).
+- [ ] Verify R3 targeted jtreg and publication after harness version repair; actual Minecraft and R1/R2/R3 comparison.
 - [x] Implement targeted upstream jtreg tests for ZIP, C2 arraycopy, ZGC pretouch and explicit logging; graphical Xvfb smoke.
 - [ ] Verify jtreg execution; add broader tier1 tests, including any intentionally changed quiet-default logging expectations.
 - [ ] Test in Freesm/Cleanroom on real Ryzen 7 7735HS (LWJGL, Celeritas, Distant Horizons, TimeWalk, mods, resource packs).

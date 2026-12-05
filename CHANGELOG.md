@@ -1,5 +1,10 @@
 # Changelog
 
+## R3 regression harness repair — 2026-12-05
+
+- Run 47527830780 compiled R3 and passed native command audits, 69 zlib-ng tests, all Java/GC/CDS/native dependency checks and graphical AWT smoke. Publication stopped before jtreg execution because the checksum-verified provider archive jtreg-8.3+1.zip internally reports jtreg 8.3-dev+0.
+- Accept the two exact reviewed internal version strings, preflight the harness with verified bootstrap before JDK compilation, retain mandatory upstream regression tests, print failed JTR diagnostics and upload reports. Save audited smoke-tested JDK/source caches after later failures; release gates remain mandatory. No performance optimizations removed.
+
 ## R3 consolidated candidate — unvalidated
 
 - R2 published successfully (run 47523708839), archive 70,616,377 bytes.

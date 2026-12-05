@@ -355,12 +355,17 @@ def build_runtime(tree):
 
 def main():
     tree, zlib_report = prepare()
+    # Check the external regression harness with the verified bootstrap JDK
+    # before spending time compiling OpenJDK.
+    run("python3", ROOT / "scripts/regression.py", "--prepare", BOOT, WORK)
     jdk, runtime, report, identity = build_runtime(tree)
     report["zlib_ng"] = zlib_report
     run("bash", ROOT / "tests/smoke.sh", jdk, runtime)
-    run("python3", ROOT / "scripts/regression.py", SOURCE, jdk, WORK)
+    # Only compiler-audited, smoke-tested images enter this cache. A later
+    # regression failure never publishes a release; all gates rerun on reuse.
     if not report["compiled_jdk_cache_hit"]:
         store_jdk(jdk, identity, report)
+    run("python3", ROOT / "scripts/regression.py", SOURCE, jdk, WORK)
     report.update(META)
     report["patched_source_tree"] = tree
     report["gcc"] = run(CC, "--version", capture=True)

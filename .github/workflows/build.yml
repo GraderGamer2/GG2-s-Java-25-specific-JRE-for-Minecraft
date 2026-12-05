@@ -49,6 +49,7 @@ jobs:
             cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-
             cc-zen3-
       - name: Restore pinned source cache
+        id: source-cache
         if: steps.resolve.outputs.build == 'true'
         uses: actions/cache@v4
         with:
@@ -86,6 +87,7 @@ jobs:
         if: steps.resolve.outputs.build == 'true'
         run: echo "image=$(docker image inspect --format '{{.Id}}' gg2-java25)" >> "$GITHUB_OUTPUT"
       - name: Restore exact compiled JDK cache
+        id: jdk-cache
         if: steps.resolve.outputs.build == 'true'
         uses: actions/cache@v4
         with:
@@ -129,6 +131,31 @@ jobs:
         with:
           path: .cache/ccache
           key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save pinned source cache after failure
+        if: failure() && steps.resolve.outputs.build == 'true' && steps.source-cache.outputs.cache-hit != 'true' && hashFiles('.cache/source/openjdk.git/HEAD', '.cache/source/zlib-ng.git/HEAD') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/source
+          key: source-v1-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json') }}
+      - name: Save audited JDK cache after regression failure
+        if: failure() && steps.resolve.outputs.build == 'true' && steps.jdk-cache.outputs.cache-hit != 'true' && hashFiles('.cache/compiled-jdk/manifest.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/compiled-jdk
+          key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py') }}
+      - name: Upload regression diagnostics on failure
+        if: failure() && steps.resolve.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-diagnostics
+          path: |
+            .work/jtreg-preflight.json
+            .work/jtreg-work-*/**/*.jtr
+            .work/jtreg-report-*/text/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify release checksums
         if: steps.resolve.outputs.build == 'true'
         run: cd dist && sha256sum -c SHA256SUMS
