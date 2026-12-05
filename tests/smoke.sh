@@ -5,7 +5,7 @@ jre="$(realpath "$2")"
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-"$jdk/bin/javac" -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java"
+"$jdk/bin/javac" -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java" "$here/DesktopSmoke.java"
 printf 'Premain-Class: SmokeAgent\n' > "$tmp/manifest"
 "$jdk/bin/jar" --create --file "$tmp/agent.jar" --manifest "$tmp/manifest" -C "$tmp" SmokeAgent.class
 gcc -shared -fPIC -O3 -march=znver3 -I"$jdk/include" -I"$jdk/include/linux" "$here/smoke.c" -o "$tmp/libsmoke.so"
@@ -17,6 +17,7 @@ done
 "$jre/bin/java" -Xms256m -Xmx512m -XX:+UseZGC -XX:+UseCompactObjectHeaders \
     -Djava.awt.headless=true --enable-native-access=ALL-UNNAMED \
     -javaagent:"$tmp/agent.jar" -cp "$tmp" Smoke "$tmp/libsmoke.so"
+xvfb-run -a "$jre/bin/java" -Djava.awt.headless=false -cp "$tmp" DesktopSmoke
 "$jre/bin/java" -Xshare:on -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -XX:+UseZGC -version
@@ -29,11 +30,11 @@ if readelf -d "$jre/lib/libzip.so" | grep -E '\(NEEDED\).*\[libz\.so'; then
     echo 'Unexpected dynamic zlib dependency' >&2; exit 1
 fi
 "$jre/bin/java" --list-modules > "$tmp/modules"
-for module in jdk.localedata jdk.editpad jdk.internal.ed jdk.jstatd jdk.hotspot.agent; do
+for module in jdk.localedata jdk.editpad jdk.internal.ed jdk.jstatd jdk.hotspot.agent jdk.graal.compiler jdk.graal.compiler.management; do
     if grep -q "^$module@" "$tmp/modules"; then echo "Unexpected module: $module" >&2; exit 1; fi
 done
 test -f "$jre/lib/libawt_xawt.so"
-for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libfontmanager.so"; do
+for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libawt.so" "$jre/lib/libfontmanager.so" "$jre/lib/libjava.so" "$jre/lib/libzip.so" "$jre/lib/libjimage.so" "$jre/lib/libnio.so" "$jre/lib/libnet.so"; do
     # Standalone ldd does not inherit the JVM's already-loaded libjvm.so.
     # Resolve dependencies using only the packaged Java library directories
     # plus the system loader defaults. Do not change the launch environment.

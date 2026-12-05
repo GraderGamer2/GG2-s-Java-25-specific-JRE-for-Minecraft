@@ -1,5 +1,13 @@
 # Changelog
 
+## R3 consolidated candidate — unvalidated
+
+- R2 published successfully (run 47523708839), archive 70,616,377 bytes.
+- Apply HotSpot GCC IPA-PTA, 256-bit preferred vector width, 32-byte loop/function alignment and loop-nest optimization. Extend full LTO to AWT/fontmanager; preserve existing source flags. Scope no-semantic-interposition to libjimage, not JNI/HotSpot globally.
+- Omit demo build and remove two Graal placeholder modules, retain JVMCI. Add pinned source cache, exact-input audited compiled JDK cache and Buildx layer cache.
+- Add targeted upstream jtreg regression tests and Xvfb graphical AWT test; add local runtime tuning profiles, native compiler comparison probe and more Java workloads. No forced GC/JIT flags; no PGO.
+- Actual Zen 3 C2 and GC source tuning requires physical-machine measurements. GCC 15/16 support is an experimental CC/CXX path, not a validated alternate toolchain. R3 remains unvalidated until CI and real Minecraft tests.
+
 ## R2 optimization batch — unvalidated candidate
 
 - R1 published successfully (run 47519500409); owner reports Minecraft works.
@@ -31,3 +39,5 @@
 - Added stable upstream detection with duplicate suppression, bootstrap/ccache caching and a single workflow.
 - Preserved runtime APIs, full locale data pending compatibility tests, and diagnostic tools.
 - No compiled binary or physical-hardware benchmark verified at authoring time.
+
+R3 supplemental tooling (same consolidated commit): opt-in local allocator comparison, JIT/GC/perf profiling, application CDS and class-only AOT without method-profile training/replay, local jlink compression and GCC 15+ incremental LTO experiments. Weekly apt cache refresh. No speculative runtime defaults or global allocator changes.

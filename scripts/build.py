@@ -21,13 +21,20 @@ LOCK = json.loads((ROOT / "upstream.json").read_text())
 ZLIB_SOURCE = WORK / "zlib-ng"
 ZLIB_BUILD = WORK / "zlib-build"
 ZLIB_INSTALL = WORK / "zlib-install"
-NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio")
+NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "libfontmanager")
+HOTSPOT_EXTRA = ("-fipa-pta", "-mprefer-vector-width=256", "-falign-functions=32",
+                 "-falign-loops=32", "-floop-nest-optimize")
+CACHE = ROOT / ".cache"
+JDK_CACHE = CACHE / "compiled-jdk"
+CC = os.environ.get("CC", "gcc")
+CXX = os.environ.get("CXX", "g++")
 CPU = "-march=znver3 -mtune=znver3"
 NAME = "gg2-java25-zen3-minecraft"
 # Keep dynamically loaded runtime APIs and the compiler API, not developer tools.
 EXCLUDED = {"jdk.javadoc", "jdk.jlink", "jdk.jpackage", "jdk.jshell",
             "jdk.jdeps", "jdk.jconsole", "jdk.editpad", "jdk.internal.ed",
-            "jdk.jstatd", "jdk.hotspot.agent", "jdk.localedata"}
+            "jdk.jstatd", "jdk.hotspot.agent", "jdk.localedata",
+            "jdk.graal.compiler", "jdk.graal.compiler.management"}
 KEPT_COMMANDS = {"java", "keytool", "jcmd", "jfr"}
 
 
@@ -49,20 +56,39 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def cached_checkout(repository, tag, commit, destination, cache_name):
+    bare = CACHE / "source" / (cache_name + ".git")
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    if not (bare / "HEAD").exists():
+        run("git", "init", "--bare", bare)
+    exists = subprocess.run(["git", "-C", str(bare), "cat-file", "-e", commit + "^{commit}"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if not exists:
+        run("git", "fetch", "--depth=1", "https://github.com/" + repository + ".git",
+            "refs/tags/" + tag, cwd=bare)
+        require(run("git", "rev-parse", "FETCH_HEAD^{commit}", cwd=bare, capture=True).strip() == commit,
+                "Source tag does not resolve to pinned commit")
+        run("git", "update-ref", "refs/heads/pinned-" + commit, commit, cwd=bare)
+    run("git", "fsck", "--full", "--no-reflogs", cwd=bare)
+    # Fetch into an independent shallow repository so the shallow boundary
+    # is preserved; shared alternates alone do not preserve shallow metadata.
+    run("git", "init", destination)
+    run("git", "fetch", "--depth=1", bare, commit, cwd=destination)
+    run("git", "checkout", "--detach", "FETCH_HEAD", cwd=destination)
+    require(run("git", "rev-parse", "HEAD", cwd=destination, capture=True).strip() == commit,
+            "Cached source checkout mismatch")
+
+
 def build_zlib():
     pin = LOCK["zlib_ng"]
     for path in (ZLIB_SOURCE, ZLIB_BUILD, ZLIB_INSTALL):
         if path.exists():
             shutil.rmtree(path)
         path.mkdir(parents=True)
-    run("git", "init", ZLIB_SOURCE)
-    run("git", "remote", "add", "origin", "https://github.com/" + pin["repository"] + ".git", cwd=ZLIB_SOURCE)
-    run("git", "fetch", "--depth=1", "origin", "refs/tags/" + pin["tag"], cwd=ZLIB_SOURCE)
-    run("git", "checkout", "--detach", "FETCH_HEAD", cwd=ZLIB_SOURCE)
-    require(run("git", "rev-parse", "HEAD", cwd=ZLIB_SOURCE, capture=True).strip() == pin["commit"],
-            "zlib-ng pinned commit mismatch")
+    cached_checkout(pin["repository"], pin["tag"], pin["commit"], ZLIB_SOURCE, "zlib-ng")
     run("cmake", "-S", ZLIB_SOURCE, "-B", ZLIB_BUILD,
-        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=" + str(ZLIB_INSTALL),
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=" + CC,
+        "-DCMAKE_CXX_COMPILER=" + CXX, "-DCMAKE_INSTALL_PREFIX=" + str(ZLIB_INSTALL),
         "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
         "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG " + CPU,
         "-DBUILD_SHARED_LIBS=OFF", "-DZLIB_COMPAT=ON",
@@ -89,7 +115,7 @@ def prepare():
     flags = set(re.search(r"^flags\s*:\s*(.*)$", Path("/proc/cpuinfo").read_text(), re.M).group(1).split())
     required = {"avx", "avx2", "fma", "bmi1", "bmi2", "aes", "f16c", "sse4_2", "pclmulqdq"}
     require(required <= flags, "Runner lacks required CPU features: " + str(required - flags))
-    require(int(run("gcc", "-dumpversion", capture=True).strip().split(".")[0]) >= 14,
+    require(int(run(CC, "-dumpversion", capture=True).strip().split(".")[0]) >= 14,
             "GCC 14 or newer required")
     for path in (SOURCE, BOOT, DIST):
         if path.exists():
@@ -101,12 +127,7 @@ def prepare():
     require(sha256(archive) == META["boot_sha256"], "Bootstrap SHA-256 mismatch")
     run("tar", "-xzf", archive, "-C", BOOT, "--strip-components=1")
     run(BOOT / "bin/java", "-version")
-    run("git", "init", SOURCE)
-    run("git", "remote", "add", "origin", "https://github.com/" + META["source_repository"] + ".git", cwd=SOURCE)
-    run("git", "fetch", "--depth=1", "origin", "refs/tags/" + META["tag"], cwd=SOURCE)
-    run("git", "checkout", "--detach", "FETCH_HEAD", cwd=SOURCE)
-    require(run("git", "rev-parse", "HEAD", cwd=SOURCE, capture=True).strip() == META["source_commit"],
-            "Fetched source commit differs from resolved commit")
+    cached_checkout(META["source_repository"], META["tag"], META["source_commit"], SOURCE, "openjdk")
     zlib_report = build_zlib()
     run("python3", ROOT / "scripts/patch.py", SOURCE)
     patch = run("git", "diff", "--check", cwd=SOURCE, capture=True)
@@ -153,11 +174,13 @@ def audit(build):
     require(jvm, "No HotSpot compile commands captured")
     require(all(cpu_ok(c) and "-flto=auto" in c for p, c in jvm),
             "A HotSpot compile command lacks effective Zen 3 targeting or LTO")
+    require(all(all(flag in c for flag in HOTSPOT_EXTRA) for p, c in jvm),
+            "HotSpot advanced compile flags missing")
     require(sum(o3(c) for p, c in jvm) >= 0.95 * len(jvm),
             "Unexpected effective HotSpot optimization level")
     links = [(p, c) for p, c in commands if "libjvm" in p and "_run_ld.cmdline" in p]
     require(any(cpu_ok(c) and o3(c) and "-flto=auto" in c and "--gc-sections" in c
-                for p, c in links), "HotSpot linker lacks required optimization")
+                and all(flag in c for flag in HOTSPOT_EXTRA) for p, c in links), "HotSpot linker lacks required optimization")
     for library in ("libzip", "libjimage"):
         selected = compiles(library)
         require(selected and any(cpu_ok(c) and o3(c) for p, c in selected),
@@ -168,9 +191,14 @@ def audit(build):
         units = [(p, c) for p, c in compiles(library) if library in Path(p).parts]
         native_links = [(p, c) for p, c in commands
                         if library in Path(p).parts and "_run_ld.cmdline" in p]
-        require(units and all(cpu_ok(c) and "-flto=auto" in c and "-fipa-pta" in c for p, c in units),
-                "Missing native LTO/IPA flags for " + library)
-        require(any(cpu_ok(c) and o3(c) and "-flto=auto" in c and "-fipa-pta" in c
+        required_flags = ["-flto=auto"]
+        if library not in ("libawt", "libfontmanager"):
+            required_flags.append("-fipa-pta")
+        if library == "libjimage":
+            required_flags.append("-fno-semantic-interposition")
+        require(units and all(cpu_ok(c) and all(flag in c for flag in required_flags)
+                              for p, c in units), "Missing native LTO flags for " + library)
+        require(any(cpu_ok(c) and o3(c) and all(flag in c for flag in required_flags)
                     for p, c in native_links), "Missing native LTO linker flags for " + library)
         native_report[library] = {"compile_units": len(units),
                                   "o3_units": sum(o3(c) for p, c in units),
@@ -187,7 +215,57 @@ def audit(build):
     return report
 
 
-def build_runtime():
+def cache_identity(tree):
+    image_id = os.environ.get("GG2_TOOLCHAIN_IMAGE_ID", "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        return None
+    inputs = {"image_id": image_id, "tree": tree, "meta": META,
+              "lock": LOCK, "compiler": run(CC, "--version", capture=True),
+              "cxx": run(CXX, "--version", capture=True),
+              "build_script": sha256(Path(__file__)),
+              "patch_script": sha256(ROOT / "scripts/patch.py")}
+    if os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
+        return None
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def restore_jdk(jdk, identity):
+    if identity is None:
+        return None
+    manifest = JDK_CACHE / "manifest.json"
+    archive = JDK_CACHE / "jdk.tar.gz"
+    if not manifest.is_file() or not archive.is_file():
+        return None
+    try:
+        record = json.loads(manifest.read_text())
+        if record["identity"] != identity or sha256(archive) != record["sha256"]:
+            return None
+        jdk.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(jdk, filter="data")
+        require((jdk / "bin/jlink").is_file(), "Cached JDK missing jlink")
+        run(jdk / "bin/java", "-version")
+        report = record["audit"]
+        report["compiled_jdk_cache_hit"] = True
+        return report
+    except (OSError, ValueError, KeyError, tarfile.TarError, RuntimeError,
+            subprocess.CalledProcessError):
+        shutil.rmtree(jdk, ignore_errors=True)
+        return None
+
+
+def store_jdk(jdk, identity, report):
+    if identity is None:
+        return
+    JDK_CACHE.mkdir(parents=True, exist_ok=True)
+    archive = JDK_CACHE / "jdk.tar.gz"
+    run("tar", "-czf", archive, "-C", jdk, ".")
+    (JDK_CACHE / "manifest.json").write_text(json.dumps({
+        "identity": identity, "sha256": sha256(archive), "audit": report
+    }, indent=2) + "\n")
+
+
+def build_runtime(tree):
     jobs = min(2, os.cpu_count() or 1)
     args = ["bash", "configure", "--with-conf-name=gg2", "--with-boot-jdk=" + str(BOOT),
             "--with-debug-level=release", "--with-jvm-variants=server", "--with-toolchain-type=gcc",
@@ -201,19 +279,33 @@ def build_runtime():
             "--with-jobs=" + str(jobs)]
     if os.environ.get("CCACHE_DIR"):
         args.append("--enable-ccache")
+    # GCC 15+ only; experimental local linking option, never a release default.
+    if os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
+        require(not os.environ.get("GITHUB_ACTIONS"), "Incremental LTO experiment is local only")
+        require(int(run(CC, "-dumpversion", capture=True).strip().split(".")[0]) >= 15,
+                "Incremental LTO requires GCC 15+")
+        incremental = CACHE / "incremental-lto"
+        incremental.mkdir(parents=True, exist_ok=True)
+        args = [a + " -flto-incremental=" + str(incremental)
+                if a.startswith("--with-extra-ldflags=") else a for a in args]
     # OpenJDK derives its default build name from USER or whoami, which
     # may be absent when a container runs as a host numeric UID.
     if not os.environ.get("USER"):
         os.environ["USER"] = "gg2"
-    run(*args, cwd=SOURCE)
-    started = time.monotonic()
-    run("make", "CONF=gg2", "JOBS=" + str(jobs), "LOG=info", "jdk-image", cwd=SOURCE)
     build = SOURCE / "build/gg2"
-    report = audit(build)
-    report["jdk_build_seconds"] = round(time.monotonic() - started, 2)
-    if os.environ.get("CCACHE_DIR"):
-        report["ccache_stats"] = run("ccache", "--show-stats", capture=True)
     jdk = build / "images/jdk"
+    identity = cache_identity(tree)
+    report = restore_jdk(jdk, identity)
+    if report is None:
+        run(*args, cwd=SOURCE)
+        started = time.monotonic()
+        run("make", "CONF=gg2", "JOBS=" + str(jobs), "LOG=info", "jdk-image", cwd=SOURCE)
+        report = audit(build)
+        report["jdk_build_seconds"] = round(time.monotonic() - started, 2)
+        report["compiled_jdk_cache_hit"] = False
+        if os.environ.get("CCACHE_DIR"):
+            report["ccache_stats"] = run("ccache", "--show-stats", capture=True)
+    report["compiled_jdk_identity"] = identity
     require((jdk / "bin/jlink").is_file(), "JDK image missing jlink")
     modules = sorted(p.stem for p in (jdk / "jmods").glob("*.jmod") if p.stem not in EXCLUDED)
     require({"java.desktop", "java.instrument", "jdk.unsupported", "jdk.zipfs",
@@ -222,9 +314,16 @@ def build_runtime():
     runtime = WORK / NAME
     if runtime.exists():
         shutil.rmtree(runtime)
+    compression = os.environ.get("GG2_EXPERIMENTAL_JLINK_COMPRESSION", "")
+    require(compression in ("", "zip-0", "zip-1", "zip-6", "zip-9"),
+            "Unsupported experimental jlink compression")
+    require(not compression or not os.environ.get("GITHUB_ACTIONS"),
+            "Experimental image compression is local only")
     run(jdk / "bin/jlink", "--module-path", jdk / "jmods",
         "--add-modules", ",".join(modules), "--no-man-pages", "--no-header-files",
+        *(["--compress=" + compression] if compression else []),
         "--generate-cds-archive", "--output", runtime)
+    report["jlink_compression"] = compression or "upstream default"
     # Java 25 jlink generates normal and nocoops CDS archives only.
     # Reproduce upstream Images.gmk compact-header variants for this JRE's
     # own module image; do not copy incompatible archives from the JDK.
@@ -251,22 +350,27 @@ def build_runtime():
     require((runtime / "lib/server/libjvm.so").is_file(), "Missing server JVM")
     report["runtime_modules"] = run(runtime / "bin/java", "--list-modules", capture=True).splitlines()
     report["configure"] = args
-    return jdk, runtime, report
+    return jdk, runtime, report, identity
 
 
 def main():
     tree, zlib_report = prepare()
-    jdk, runtime, report = build_runtime()
+    jdk, runtime, report, identity = build_runtime(tree)
     report["zlib_ng"] = zlib_report
     run("bash", ROOT / "tests/smoke.sh", jdk, runtime)
+    run("python3", ROOT / "scripts/regression.py", SOURCE, jdk, WORK)
+    if not report["compiled_jdk_cache_hit"]:
+        store_jdk(jdk, identity, report)
     report.update(META)
     report["patched_source_tree"] = tree
-    report["gcc"] = run("gcc", "--version", capture=True)
+    report["gcc"] = run(CC, "--version", capture=True)
+    report["g++"] = run(CXX, "--version", capture=True)
+    report["jtreg"] = json.loads((WORK / "jtreg-result.json").read_text())
     report["linker"] = run("ld", "--version", capture=True)
     report["java_version"] = run(runtime / "bin/java", "-version", capture=True)
     report["packages"] = run("dpkg-query", "-W", capture=True).splitlines()
     report["runtime_bytes"] = sum(p.stat().st_size for p in runtime.rglob("*") if p.is_file())
-    report["validation"] = "CI smoke tests passed; Minecraft and Zen 3 benchmarks not performed"
+    report["validation"] = "CI smoke and targeted jtreg tests passed; Minecraft and Zen 3 benchmarks not performed"
     (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
     archive = DIST / (NAME + "-" + META["release_tag"] + "-linux-x64.tar.gz")
     run("tar", "-czf", archive, "-C", WORK, NAME)

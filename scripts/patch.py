@@ -27,7 +27,7 @@ def promote_library(path, name):
     path.write_text(text[:start] + block.replace("OPTIMIZATION := LOW,", "OPTIMIZATION := HIGH,", 1) + text[end:])
 
 
-def enable_library_lto(path, name):
+def enable_library_lto(path, name, extra="", explicit_cxx=False, ipa=True):
     text = path.read_text()
     # Anchor to the entire named SetupJdkLibrary call; closing )) must be
     # a separate makefile line, not an embedded $(call ...) expression.
@@ -43,11 +43,18 @@ def enable_library_lto(path, name):
             raise RuntimeError("Unexpected existing flags for " + name + ": " + field)
     # C++ inherits OS-specific CFLAGS when no C++ override is set.
     # The five selected libraries have no explicit CXXFLAGS_os overrides.
-    if re.search(r"(?m)^\s*CXXFLAGS_\w+\s*[:?+]?=", block):
+    if re.search(r"(?m)^\s*CXXFLAGS_linux\s*[:?+]?=", block):
+        raise RuntimeError("Unexpected C++ Linux flags for " + name)
+    if not explicit_cxx and re.search(r"(?m)^\s*CXXFLAGS_\w+\s*[:?+]?=", block):
         raise RuntimeError("Unexpected C++ flag override for " + name)
-    flags = "-flto=auto -fuse-linker-plugin -fno-fat-lto-objects -fipa-pta"
-    block = block[:-2] + "    CFLAGS_linux := " + flags + ", \\\n" + \
-        "    LDFLAGS_linux := -O3 -flto=auto -fuse-linker-plugin -fipa-pta, \\\n))"
+    common = "-flto=auto -fuse-linker-plugin" + (" -fipa-pta" if ipa else "")
+    if extra:
+        common += " " + extra
+    flags = common + " -fno-fat-lto-objects"
+    block = block[:-2] + "    CFLAGS_linux := " + flags + ", \\\n"
+    if explicit_cxx:
+        block += "    CXXFLAGS_linux := " + flags + ", \\\n"
+    block += "    LDFLAGS_linux := -O3 " + common + ", \\\n))"
     path.write_text(text[:match.start()] + block + text[match.end():])
 
 
@@ -66,9 +73,20 @@ def main(root):
     base_libs = root / "make/modules/java.base/Lib.gmk"
     promote_library(base_libs, "BUILD_LIBNET")
     for name in ("BUILD_LIBJAVA", "BUILD_LIBZIP", "BUILD_LIBJIMAGE"):
-        enable_library_lto(core, name)
+        enable_library_lto(core, name, extra="-fno-semantic-interposition" if name == "BUILD_LIBJIMAGE" else "")
     for name in ("BUILD_LIBNET", "BUILD_LIBNIO"):
         enable_library_lto(base_libs, name)
+    awt = root / "make/modules/java.desktop/lib/AwtLibraries.gmk"
+    fonts = root / "make/modules/java.desktop/lib/ClientLibraries.gmk"
+    enable_library_lto(awt, "BUILD_LIBAWT", ipa=False)
+    enable_library_lto(fonts, "BUILD_LIBFONTMANAGER", explicit_cxx=True, ipa=False)
+    jvm = root / "make/hotspot/lib/JvmFeatures.gmk"
+    advanced = "-fipa-pta -mprefer-vector-width=256 -falign-functions=32 -falign-loops=32 -floop-nest-optimize"
+    replace_once(jvm, "-fno-fat-lto-objects\n", "-fno-fat-lto-objects " + advanced + "\n")
+    replace_once(jvm, "        -fuse-linker-plugin -fno-strict-aliasing\n",
+                 "        -fuse-linker-plugin -fno-strict-aliasing " + advanced + "\n")
+    replace_once(root / "make/Main.gmk", "DEPS := jmods zip-source demos release-file,",
+                 "DEPS := jmods zip-source release-file,")
     # Use a private PIC static zlib-ng archive with the compatible headers.
     # OpenJDK still uses its normal external-zlib build path.
     bundled = root / "make/autoconf/lib-bundled.m4"
@@ -83,7 +101,7 @@ def main(root):
                  "// GG2: unified logging is opt-in; explicit -Xlog remains supported.")
     replace_once(log, "ts->set_output_level(StdoutLog, LogLevel::Default);",
                  "ts->set_output_level(StdoutLog, LogLevel::Off);")
-    print("Applied R2 native O3/LTO/IPA, private zlib-ng and opt-in unified logging patches.")
+    print("Applied R3 native LTO, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
 
 
 if __name__ == "__main__":
