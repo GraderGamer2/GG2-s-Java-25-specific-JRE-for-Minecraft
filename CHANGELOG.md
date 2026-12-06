@@ -1,5 +1,10 @@
 # Changelog
 
+## R7 staged — centralized native policy (not compiled)
+
+- R6 published successfully with GCC 16.2.0. Audit actual R6 library coverage and replace per-library flags with a shared default O3/LTO/IPA/advanced GCC policy for eligible Linux libraries and retained launchers; include remaining RMI, signal interposer and system lookup. Preserve interposition/export/dependency roots, explicit signal O2 and splashscreen Os, assembly-only vector math and per-file/ISA exceptions.
+- Add section-level elimination for eligible libraries and launchers, uniform advanced flags for eligible zlib-ng code, whole-shipped-ELF coverage audit, runtime native symbol/dependency checks, RMI/FFM/vector/preload and launcher smoke tests. No build started.
+
 ## R6 staged — not built
 
 - R4 compiled and passed regression/checksum verification, but GitHub release publication returned HTTP 403. R5 GCC 16 build running at staging time.
@@ -71,3 +76,7 @@ R3 supplemental tooling (same consolidated commit): opt-in local allocator compa
 R4 supplemental tooling in the same batch: isolated sequential full JRE variant runner, opt-in full tier1 build/test, effective JVM flag capture and report any excluded modules restored by jlink dependency closure.
 
 R6 promoted directly at owner request; supersede R5 with a single main push. No claims of successful compilation yet.
+
+R7 ELF inventory also identified lib/jexec and lib/jspawnhelper, two shipped native support executables in addition to the four bin launchers. All six receive the common native policy; the audit covers both locations. ProcessBuilder loopback smoke checks jspawnhelper. Signal/lookup exceptions explicitly override upstream global linker GC with --no-gc-sections and verify the last effective linker flag. Staged, not built.
+
+R7 also includes an exported-symbol ABI gate using the actual published R6 runtime, pinned by release asset SHA-256. For the same upstream source commit, compare defined GLOBAL/WEAK/UNIQUE dynamic symbols and versioned names in every baseline shared library; reject missing libraries or symbols (except linker-generated end markers), record added/removed exports. Different upstream source commits are explicitly reported as skipped because deliberate upstream ABI evolution needs separate review. Local experimental minimal-debug images skip this baseline gate. Failure reports uploaded. New gate is staged, not executed. Static source-context checks against the pinned OpenJDK tag and synthetic GNU Make policy expansion passed without compiling anything.

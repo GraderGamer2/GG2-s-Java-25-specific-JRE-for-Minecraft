@@ -45,9 +45,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/ccache
-          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}
+          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py', 'scripts/native_policy.py') }}-${{ steps.resolve.outputs.tag }}
           restore-keys: |
-            cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-
+            cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py', 'scripts/native_policy.py') }}-
             cc-gcc16-zen3-
       - name: Restore pinned source cache
         id: source-cache
@@ -93,7 +93,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/compiled-jdk
-          key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py') }}
+          key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py', 'scripts/native_policy.py') }}
       - name: Restore GCC 16 incremental LTO cache
         id: lto-cache
         if: steps.resolve.outputs.build == 'true'
@@ -140,7 +140,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/ccache
-          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
+          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py', 'scripts/native_policy.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save pinned source cache after failure
         if: failure() && steps.resolve.outputs.build == 'true' && steps.source-cache.outputs.cache-hit != 'true' && hashFiles('.cache/source/openjdk.git/HEAD', '.cache/source/zlib-ng.git/HEAD') != ''
         continue-on-error: true
@@ -154,7 +154,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/compiled-jdk
-          key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py') }}
+          key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py', 'scripts/native_policy.py') }}
       - name: Upload regression diagnostics on failure
         if: failure() && steps.resolve.outputs.build == 'true'
         uses: actions/upload-artifact@v4
@@ -164,6 +164,7 @@ jobs:
             .work/jtreg-preflight.json
             .work/jtreg-work-*/**/*.jtr
             .work/jtreg-report-*/text/
+            dist/abi-report.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Verify release checksums

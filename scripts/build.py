@@ -10,6 +10,9 @@ import subprocess
 import tarfile
 import time
 from pathlib import Path
+from native_policy import (ADVANCED, COMMON, SECTIONS, REQUIRED_LIBRARIES, OPTIONAL_LIBRARIES,
+                           ASSEMBLY_LIBRARIES, BUILD_ONLY, RETAINED_EXECUTABLES, NO_SECTION_GC,
+                           LINK_OPT_EXCEPTIONS, SEMANTIC_FLAGS)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -21,24 +24,10 @@ LOCK = json.loads((ROOT / "upstream.json").read_text())
 ZLIB_SOURCE = WORK / "zlib-ng"
 ZLIB_BUILD = WORK / "zlib-build"
 ZLIB_INSTALL = WORK / "zlib-install"
-NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "libfontmanager",
-              "libverify", "libjli", "libjavajpeg", "liblcms", "libawt_xawt",
-              "libawt_headless", "libsplashscreen", "libinstrument", "libmanagement",
-              "libprefs", "libattach", "libmanagement_ext", "libmanagement_agent",
-              "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss",
-              "libjaas", "libdt_socket", "libjdwp", "libmlib_image", "libjawt", "libsctp",
-              "libsimdsort", "libfreetype", "libfallbackLinker")
-OPTIONAL_NATIVE_LTO = {"libfreetype", "libfallbackLinker"}
 RELEASE_INCREMENTAL_LTO = os.environ.get("GITHUB_ACTIONS") == "true"
-NATIVE_LINK_OPT = {name: "-O2" for name in (
-    "libawt_xawt", "libawt_headless", "libinstrument", "libattach", "libmanagement_agent",
-    "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss", "libjaas",
-    "libdt_socket", "libjdwp", "libjawt", "libsctp", "libfallbackLinker")}
-NATIVE_LINK_OPT["libsplashscreen"] = "-Os"
 O2_EXPERIMENT = os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1"
 RELR = "-Wl,-z,pack-relative-relocs"
-HOTSPOT_EXTRA = ("-fipa-pta", "-mprefer-vector-width=256", "-falign-functions=32",
-                 "-falign-loops=32", "-floop-nest-optimize", "-fdevirtualize-at-ltrans")
+HOTSPOT_EXTRA = ADVANCED
 CACHE = ROOT / ".cache"
 JDK_CACHE = CACHE / "compiled-jdk"
 CC = os.environ.get("CC", "gcc")
@@ -107,9 +96,9 @@ def build_zlib():
         "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
         # CMake upstream disables IPO with runtime dispatch. Explicitly enable
         # LTO on generic code without removing per-ISA -fno-lto safeguards.
-        "-DCMAKE_C_FLAGS=-O3 " + CPU + " -fno-plt -flto=auto -fipa-pta -ffat-lto-objects",
+        "-DCMAKE_C_FLAGS=-O3 " + CPU + " -fno-plt " + " ".join(COMMON + SECTIONS) + " -ffat-lto-objects",
         "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG",
-        "-DCMAKE_EXE_LINKER_FLAGS=-flto=auto -fipa-pta -fno-plt " + RELR,
+        "-DCMAKE_EXE_LINKER_FLAGS=" + " ".join(COMMON + SECTIONS) + " -fno-plt " + RELR,
         "-DBUILD_SHARED_LIBS=OFF", "-DZLIB_COMPAT=ON",
         "-DWITH_NATIVE_INSTRUCTIONS=OFF", "-DWITH_RUNTIME_CPU_DETECTION=ON",
         "-DWITH_AVX512=OFF", "-DWITH_AVX512VNNI=OFF", "-DWITH_VPCLMULQDQ=OFF",
@@ -135,6 +124,9 @@ def build_zlib():
         return bool(flags and flags[-1].startswith("-flto"))
     enabled = [entry for entry in zunits if lto_enabled(entry)]
     require(enabled, "No effective zlib-ng LTO compile units")
+    require(all(all(flag in entry.get("command", " ".join(entry.get("arguments", [])))
+                    for flag in ADVANCED + SECTIONS) for entry in enabled),
+            "Generic zlib-ng lacks centralized optimization flags")
     require(all("-fno-plt" in entry.get("command", " ".join(entry.get("arguments", [])))
                 for entry in zunits), "zlib-ng missing native no-PLT flags")
     # Ensure archive actually contains GCC LTO sections, not only requested flags.
@@ -246,13 +238,21 @@ def audit(build):
         selected = compiles(library)
         require(selected and any(cpu_ok(c) and target_opt(c) for p, c in selected),
                 "No effective O3 Zen 3 compile command for " + library)
+    # Discover compiled JDK libraries from their exact native object paths,
+    # not a hand-maintained optimization whitelist. Baseline names guard
+    # against missing audit data, and packaged ELF coverage is checked below.
+    discovered = set()
+    for path, command in compiles(""):
+        parts = Path(path).parts
+        if len(parts) >= 4 and parts[:2] == ("support", "native") and parts[3].startswith("lib"):
+            discovered.add(parts[3])
+    discovered -= {"libjvm", *BUILD_ONLY, *ASSEMBLY_LIBRARIES}
     native_report = {}
-    for library in NATIVE_LTO:
-        # Exact path segment, so libjava does not accidentally match libjavajpeg.
+    for library in sorted(REQUIRED_LIBRARIES | OPTIONAL_LIBRARIES | discovered | RETAINED_EXECUTABLES):
         units = [(p, c) for p, c in compiles(library) if library in Path(p).parts]
         native_links = [(p, c) for p, c in commands
                         if library in Path(p).parts and "_run_ld.cmdline" in p]
-        if library in OPTIONAL_NATIVE_LTO and not units and not native_links:
+        if library in OPTIONAL_LIBRARIES and not units and not native_links:
             native_report[library] = {"status": "not built by upstream configuration"}
             continue
         if library == "libsimdsort":
@@ -264,21 +264,50 @@ def audit(build):
             units = [(p, c) for p, c in units if "avx512-linux-qsort.cpp" not in c]
             require(len(units) == 1 and "avx2-linux-qsort.cpp" in units[0][1],
                     "Unexpected SIMD-sort source layout")
-        required_flags = ["-flto=auto", "-fipa-pta", "-fno-plt"]
-        if library == "libjimage":
-            required_flags.append("-fno-semantic-interposition")
+        required_flags = [*COMMON, "-fno-plt"]
+        if library not in NO_SECTION_GC:
+            required_flags.extend(SECTIONS)
+        if library in SEMANTIC_FLAGS:
+            required_flags.append(SEMANTIC_FLAGS[library])
         require(units and all(cpu_ok(c) and all(flag in c for flag in required_flags)
-                              for p, c in units), "Missing native LTO flags for " + library)
+                              and last_flag(c, r"(?<!\S)(?:-flto(?:=[^\s]+)?|-fno-lto)(?!\S)") == "-flto=auto"
+                              and "-fno-fat-lto-objects" in c for p, c in units),
+                "Missing effective native optimization flags for " + library)
         if os.environ.get("GITHUB_ACTIONS"):
             require(all("/opt/gg2-gcc/bin/" in c for p, c in units),
-                    "Native library not compiled with GCC 16: " + library)
-        expected_opt = NATIVE_LINK_OPT.get(library, "-O2" if O2_EXPERIMENT else "-O3")
-        require(any(cpu_ok(c) and opt(c, expected_opt)
-                    and all(flag in c for flag in (*required_flags, RELR))
-                    for p, c in native_links), "Missing native LTO linker flags for " + library)
-        native_report[library] = {"compile_units": len(units),
+                    "Native target not compiled with GCC 16: " + library)
+        expected_opt = LINK_OPT_EXCEPTIONS.get(library, "-O2" if O2_EXPERIMENT else "-O3")
+        link_flags = [*required_flags, RELR]
+        if library not in NO_SECTION_GC:
+            link_flags.append("--gc-sections")
+        if RELEASE_INCREMENTAL_LTO:
+            link_flags += ["-flto-incremental=", "-flto-partition=cache",
+                           "-flto-incremental-cache-size=1024"]
+        require(native_links and all(cpu_ok(c) and opt(c, expected_opt)
+                    and all(flag in c for flag in link_flags)
+                    for p, c in native_links), "Missing native linker policy for " + library)
+        if library == "libsyslookup":
+            require(all("--no-as-needed" in c for _, c in native_links),
+                    "syslookup lost dependency retention")
+        if library in NO_SECTION_GC:
+            require(all(last_flag(c, r"--(?:no-)?gc-sections\b") == "--no-gc-sections"
+                        for _, c in native_links), "Section GC exception not effective: " + library)
+        if library == "libjsig":
+            require(all(last_flag(c, r"-f(?:no-)?semantic-interposition\b") == "-fsemantic-interposition"
+                        for _, c in (*units, *native_links)), "Unsafe signal interposer flags")
+        native_report[library] = {"compile_units": len(units), "expected_link_opt": expected_opt,
                                   "o3_units": sum(o3(c) for p, c in units),
+                                  "compile_level_deviations": {
+                                      p: last_flag(c, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)")
+                                      for p, c in units if not opt(c, expected_opt)},
                                   "link_commands": dict(native_links)}
+    assembly_report = {}
+    for library, reason in ASSEMBLY_LIBRARIES.items():
+        asm = [(p, c) for p, c in commands if library in Path(p).parts
+               and re.search(r"\.(?:S|s)(?:[\s'\";]|$)", c)
+               and "_run_ld.cmdline" not in p]
+        require(asm and not compiles(library), "Assembly-only library layout changed: " + library)
+        assembly_report[library] = {"assembly_commands": len(asm), "reason": reason}
     require(any("zlib-install/lib/libz.a" in c for c in native_report["libzip"]["link_commands"].values()),
             "libzip not linked to the pinned static zlib-ng archive")
     selected = [*jvm, *links, *compiles("libzip"), *compiles("libjimage")]
@@ -288,6 +317,12 @@ def audit(build):
               "sample_commands": {p: c for p, c in selected[:5] + links},
               "selected_library_commands": {p: c for p, c in compiles("libzip")[:2] + compiles("libjimage")[:2]}}
     report["additional_native_lto"] = native_report
+    report["assembly_only_libraries"] = assembly_report
+    report["native_policy"] = {"common": list(COMMON), "sections": list(SECTIONS),
+                               "link_opt_exceptions": LINK_OPT_EXCEPTIONS,
+                               "no_section_gc": sorted(NO_SECTION_GC),
+                               "semantic_flags": SEMANTIC_FLAGS,
+                               "excluded_build_only": sorted(BUILD_ONLY)}
     report["native_opt_experiment"] = "O2" if O2_EXPERIMENT else "O3"
     coverage = {}
     for path, command in compiles(""):
@@ -320,7 +355,8 @@ def cache_identity(tree):
               "lock": LOCK, "compiler": run(CC, "--version", capture=True),
               "cxx": run(CXX, "--version", capture=True),
               "build_script": sha256(Path(__file__)),
-              "patch_script": sha256(ROOT / "scripts/patch.py")}
+              "patch_script": sha256(ROOT / "scripts/patch.py"),
+              "native_policy": sha256(ROOT / "scripts/native_policy.py")}
     if any(os.environ.get(name) == "1" for name in (
             "GG2_EXPERIMENTAL_INCREMENTAL_LTO", "GG2_EXPERIMENTAL_NATIVE_O2",
             "GG2_EXPERIMENTAL_TIER1", "GG2_EXPERIMENTAL_MINIMAL_DEBUG")):
@@ -475,6 +511,38 @@ def build_runtime(tree):
     require(elf_report.get("lib/server/libjvm.so", {}).get("relr"),
             "Pack-relative-relocs did not produce DT_RELR in HotSpot")
     report["elf_relocations"] = elf_report
+    # Every shipped shared library/retained launcher must have actual audited
+    # compile/link coverage or a specific assembly-only exception. Fail closed
+    # on a newly shipped binary rather than silently losing optimization.
+    coverage_by_binary = {}
+    for relative in elf_report:
+        name = Path(relative).name
+        if name == "libjvm.so":
+            coverage_by_binary[relative] = "HotSpot audited"
+        elif name.endswith(".so"):
+            library = name.removesuffix(".so")
+            if library in ASSEMBLY_LIBRARIES:
+                require(library in report["assembly_only_libraries"], "Missing assembly audit: " + library)
+                coverage_by_binary[relative] = "assembly only; preserved upstream"
+            else:
+                require(report["additional_native_lto"].get(library, {}).get("compile_units", 0) > 0,
+                        "Unaudited shipped native library: " + relative)
+                coverage_by_binary[relative] = "central native policy audited"
+        elif relative.startswith("bin/") or name in RETAINED_EXECUTABLES:
+            require(report["additional_native_lto"].get(name, {}).get("compile_units", 0) > 0,
+                    "Unaudited shipped launcher: " + relative)
+            coverage_by_binary[relative] = "central native policy audited"
+        else:
+            raise RuntimeError("Unclassified shipped ELF: " + relative)
+    report["shipped_native_policy_coverage"] = coverage_by_binary
+    # Explicitly preserve dynamic API roots for the special libraries.
+    jsig = run("nm", "-D", "--defined-only", runtime / "lib/libjsig.so", capture=True)
+    for symbol in ("signal", "sigset", "sigaction", "JVM_begin_signal_setting",
+                   "JVM_end_signal_setting", "JVM_get_signal_action"):
+        require(any(line.split()[-1].split("@")[0] == symbol
+                    for line in jsig.splitlines() if line.split()), "Lost libjsig export: " + symbol)
+    syslookup = run("readelf", "-d", runtime / "lib/libsyslookup.so", capture=True)
+    require("libm.so.6" in syslookup, "syslookup lost native math dependency")
     # Resolve versioned symbols against Debian 13 rather than private GCC.
     env = os.environ.copy()
     env.pop("LD_PRELOAD", None)
@@ -514,6 +582,8 @@ def main():
     jdk, runtime, report, identity = build_runtime(tree)
     report["zlib_ng"] = zlib_report
     run("bash", ROOT / "tests/smoke.sh", jdk, runtime)
+    if os.environ.get("GG2_EXPERIMENTAL_MINIMAL_DEBUG") != "1":
+        run("python3", ROOT / "scripts/abi-audit.py", runtime, WORK, DIST / "abi-report.json")
     # Only compiler-audited, smoke-tested images enter this cache. A later
     # regression failure never publishes a release; all gates rerun on reuse.
     if not report["compiled_jdk_cache_hit"]:

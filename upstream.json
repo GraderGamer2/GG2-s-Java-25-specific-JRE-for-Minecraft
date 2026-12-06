@@ -2,7 +2,7 @@
   "baseline_tag": "jdk-25.0.5.1+2",
   "baseline_commit": "d748fac9683a445a8d76c40f132a83604df82efb",
   "baseline_boot_sha256": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
-  "revision": 6,
+  "revision": 7,
   "source_repository": "adoptium/jdk25u",
   "reference_repository": "openjdk/jdk25u",
   "release_repository": "adoptium/temurin25-binaries",
@@ -19,5 +19,11 @@
     "version": "16.2.0",
     "source": "https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz",
     "sha512": "c51c30ca7422d0cbecf504b2e0f33c3aca31e0f90a76b65217f465163fa6fa17b3f5de39e145c47e5bab90ac0ce7fff3b03c8d553ae36e01faaea5a50f8648d1"
+  },
+  "abi_baseline": {
+    "source_commit": "d748fac9683a445a8d76c40f132a83604df82efb",
+    "tag": "gg2-jdk-25.0.5.1+2-r6",
+    "url": "https://github.com/GraderGamer2/GG2-s-Java-25-specific-JRE-for-Minecraft/releases/download/gg2-jdk-25.0.5.1%2B2-r6/gg2-java25-zen3-minecraft-gg2-jdk-25.0.5.1+2-r6-linux-x64.tar.gz",
+    "sha256": "d22cfb1a897422fe67e8e8d086df0b94d86d4ceb097bbb998dbdd3e907a40baa"
   }
 }

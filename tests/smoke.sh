@@ -5,7 +5,7 @@ jre="$(realpath "$2")"
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-"$jdk/bin/javac" -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java" "$here/DesktopSmoke.java"
+"$jdk/bin/javac" --add-modules jdk.incubator.vector -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java" "$here/DesktopSmoke.java" "$here/NativeCoverageSmoke.java"
 printf 'Premain-Class: SmokeAgent\n' > "$tmp/manifest"
 "$jdk/bin/jar" --create --file "$tmp/agent.jar" --manifest "$tmp/manifest" -C "$tmp" SmokeAgent.class
 gcc -shared -fPIC -O3 -march=znver3 -I"$jdk/include" -I"$jdk/include/linux" "$here/smoke.c" -o "$tmp/libsmoke.so"
@@ -22,6 +22,15 @@ done
     -Djava.awt.headless=true --enable-native-access=ALL-UNNAMED \
     -javaagent:"$tmp/agent.jar" -cp "$tmp" Smoke "$tmp/libsmoke.so"
 xvfb-run -a "$jre/bin/java" -Djava.awt.headless=false -cp "$tmp" DesktopSmoke
+# Exercise the signal interposer with the exact packaged libjsig preloaded,
+# RMI loopback, FFM lookup and vector math at the target CPU's AVX ceiling.
+timeout 90 env LD_PRELOAD="$jre/lib/libjsig.so" "$jre/bin/java" -Xms128m -Xmx512m \
+    -Xbatch -XX:UseAVX=2 -XX:+UseZGC -XX:+UseCompactObjectHeaders \
+    --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
+    -cp "$tmp" NativeCoverageSmoke
+"$jre/bin/keytool" -help > "$tmp/keytool-help" 2>&1
+"$jre/bin/jcmd" -l > "$tmp/jcmd-list"
+"$jre/bin/jfr" help > "$tmp/jfr-help"
 "$jre/bin/java" -Xshare:on -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -XX:+UseZGC -version

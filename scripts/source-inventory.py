@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sys
+from native_policy import ASSEMBLY_LIBRARIES, BUILD_ONLY
 
 root = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
@@ -28,7 +29,9 @@ for file in sorted((root / "make").rglob("*.gmk")):
         targets.append({"makefile": str(file.relative_to(root)), "target": m.group(2),
                         "name": name.group(1).strip() if name else None,
                         "optimization": opt.group(1).strip() if opt else "upstream default",
-                        "explicit_linux_lto": "CFLAGS_linux := -flto=auto" in block})
+                        "linux_policy": ("assembly/build-only exception" if name and
+                            "lib" + name.group(1).strip() in {*ASSEMBLY_LIBRARIES, *BUILD_ONLY}
+                            else "central shared-library policy if eligible; actual audit required")})
 out.write_text(json.dumps({
     "scope": "src subtrees by source extension and SetupJdkLibrary definitions under make; not line-by-line semantic analysis",
     "source_counts": {k: dict(v) for k, v in sorted(counts.items())},
