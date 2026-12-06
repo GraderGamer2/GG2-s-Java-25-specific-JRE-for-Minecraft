@@ -585,6 +585,8 @@ def main():
     jdk, runtime, report, identity = build_runtime(tree)
     report["zlib_ng"] = zlib_report
     run("bash", ROOT / "tests/smoke.sh", jdk, runtime)
+    run("python3", ROOT / "scripts/c2-scheduler-check.py", jdk, runtime, DIST / "c2-scheduler-report.json")
+    report["c2_scheduler"] = json.loads((DIST / "c2-scheduler-report.json").read_text())
     if os.environ.get("GG2_EXPERIMENTAL_MINIMAL_DEBUG") != "1":
         run("python3", ROOT / "scripts/abi-audit.py", runtime, WORK, DIST / "abi-report.json")
     # Only compiler-audited, smoke-tested images enter this cache. A later

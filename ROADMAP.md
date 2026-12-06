@@ -82,3 +82,12 @@ R7 also includes an exported-symbol ABI gate using the actual published R6 runti
 - [x] Scan all 36 Linux x86 SVML assembly files; 90 l9 entry points have 16-byte alignment. Stage targeted 32-byte alignment only, with source-context and linked ELF address audit; no arithmetic/ISA changes.
 - [x] Add 18-operator double/float 128/256-bit vector numerical smoke, paired vector throughput probe, and additional target-runtime tuning profiles. Review existing AMD defaults, generated-code paths, SIMD sort dispatch, and ZGC barriers. Record source-level findings and remaining gates in docs/FINAL-NATIVE-AUDIT.md.
 - [ ] On explicit authorization, compile and verify R7; test actual alignment, exports and numerical checks, then profile physical 7735HS. No source-level C2 scheduling, allocation or GC barrier changes without evidence; all future changes must be testable and documented. No build started.
+
+
+## R8 consolidated C2 candidate
+
+- [x] Confirm R7 build and publication (47663459079); owner reports improved responsiveness.
+- [x] Review active LCM, register pressure simulation/cache, backwards latency propagation, legacy post-RA scheduler and target CPU flags; implement two scoped scheduling candidates with independent rollback switches.
+- [x] Add interpreter/C2 differential tests, forced C2 log verification, four GC configurations, stress seeds and R7 ABI baseline. Add isolated scheduler and TLAB A/B profiles.
+- [ ] Verify R8 compilation, all tests and publication. Compare each switch independently on Ryzen 7 7735HS using matched workloads, inspect JIT code, register spills, compile CPU time and real frametimes.
+- [ ] Further instruction scheduling/ADLC costs, register allocation, assembly scheduling, allocation and GC barrier algorithms, JIT/code-cache layout, thread scheduling, intrinsic and CDS/AOT changes require measured bottleneck evidence. Existing experimental tools cover many options; no forced unsupported changes, no PGO.

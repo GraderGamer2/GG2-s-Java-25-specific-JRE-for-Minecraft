@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare exported dynamic ELF symbols with the pinned, published R6 runtime."""
+"""Compare exported dynamic ELF symbols with the pinned, published R7 runtime."""
 import hashlib
 import json
 import pathlib
@@ -45,13 +45,13 @@ def main():
             "baseline": BASE["tag"], "source_commit": meta["source_commit"],
         }, indent=2) + "\n")
         return
-    archive = work / "r6-abi-baseline.tar.gz"
+    archive = work / "r7-abi-baseline.tar.gz"
     if not archive.is_file() or digest(archive) != BASE["sha256"]:
         archive.unlink(missing_ok=True)
         subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--output",
                         str(archive), BASE["url"]], check=True)
     if digest(archive) != BASE["sha256"]:
-        raise RuntimeError("R6 ABI baseline archive failed pinned SHA-256")
+        raise RuntimeError("R7 ABI baseline archive failed pinned SHA-256")
     report = {}
     with tempfile.TemporaryDirectory(dir=work) as tmp, tarfile.open(archive, "r:gz") as tar:
         root = pathlib.Path(tmp)
@@ -79,7 +79,7 @@ def main():
             report[key] = {"baseline_exports": len(old), "candidate_exports": len(new),
                            "removed": sorted(old - new), "added": sorted(new - old)}
     if len(report) < 37:
-        raise RuntimeError("Unexpected R6 ABI baseline library count: " + str(len(report)))
+        raise RuntimeError("Unexpected R7 ABI baseline library count: " + str(len(report)))
     failed = [name for name, row in report.items() if row.get("missing_library") or row.get("removed")]
     report_file.write_text(json.dumps({
         "status": "failed" if failed else "passed",
@@ -87,7 +87,7 @@ def main():
         "missing_exports_or_libraries": failed, "libraries": report
     }, indent=2) + "\n")
     if failed:
-        raise RuntimeError("R6 dynamic export regression: " + ", ".join(failed)
+        raise RuntimeError("R7 dynamic export regression: " + ", ".join(failed)
                            + "; see " + str(report_file))
 
 

@@ -116,6 +116,34 @@ endef
             raise RuntimeError("Special native library link contract changed: " + expected)
 
 
+def apply_c2_scheduling(root):
+    """Guarded Rembrandt scheduling candidate."""
+    replace_once(root / "src/hotspot/share/opto/c2_globals.hpp",
+                 "  product_pd(bool, OptoRegScheduling,                                       \\\n          \"Instruction Scheduling before register allocation for pressure\") \\\n",
+                 "  product_pd(bool, OptoRegScheduling,                                       \\\n          \"Instruction Scheduling before register allocation for pressure\") \\\n                                                                            \\\n  product(bool, GG2C2LoadScheduling, false, DIAGNOSTIC,                      \\\n          \"Prefer ready primitive loads on otherwise equal latency scores\") \\\n                                                                            \\\n  product(bool, GG2C2PressureScheduling, false, DIAGNOSTIC,                  \\\n          \"Compute pressure scores on demand and preserve both components\") \\\n")
+    replace_once(root / "src/hotspot/cpu/x86/vm_version_x86.cpp",
+                 "    // Some defaults for AMD family >= 17h && Hygon family 18h",
+                 "#ifdef COMPILER2\n    // Rembrandt / Rembrandt-R (Zen 3+, family 19h model 44h).\n    if (is_amd() && cpu_family() == 0x19 && extended_cpu_model() == 0x44) {\n      if (FLAG_IS_DEFAULT(GG2C2LoadScheduling)) {\n        FLAG_SET_DEFAULT(GG2C2LoadScheduling, true);\n      }\n      if (FLAG_IS_DEFAULT(GG2C2PressureScheduling)) {\n        FLAG_SET_DEFAULT(GG2C2PressureScheduling, true);\n      }\n    }\n#endif // COMPILER2\n\n    // Some defaults for AMD family >= 17h && Hygon family 18h")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "  int cand_cnt = 0; // Candidate count\n  bool block_size_threshold_ok = (recalc_pressure_nodes != nullptr) && (block->number_of_nodes() > 10);",
+                 "  int cand_cnt = 0; // Candidate count\n  bool block_size_threshold_ok = (recalc_pressure_nodes != nullptr) && (block->number_of_nodes() > 10);\n  // Only reorder ordinary ready loads during low-pressure latency scheduling.\n  const bool prefer_loads = GG2C2LoadScheduling && OptoRegScheduling &&\n                            block_size_threshold_ok && !_scheduling_for_pressure && !StressLCM;\n  bool best_load = false;")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "      score   = 0;\n      idx     = i;\n      continue;",
+                 "      score   = 0;\n      best_load = false;\n      idx     = i;\n      continue;")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "    if (OptoRegScheduling && block_size_threshold_ok) {\n      if (recalc_pressure_nodes[n->_idx] == 0x7fff7fff) {",
+                 "    if (OptoRegScheduling && block_size_threshold_ok) {\n      // Scratch scores are deltas. Finalize mode still updates actual pressure\n      // and invalidates dependent scores after each selected node.\n      if ((!GG2C2PressureScheduling || _scheduling_for_pressure) &&\n          recalc_pressure_nodes[n->_idx] == 0x7fff7fff) {")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "        recalc_pressure_nodes[n->_idx] = int_pressure;\n        recalc_pressure_nodes[n->_idx] |= (float_pressure << 16);",
+                 "        if (GG2C2PressureScheduling) {\n          // Avoid sign-extending the integer delta into the float delta.\n          const uint32_t packed = (uint32_t(uint16_t(float_pressure)) << 16) |\n                                  uint32_t(uint16_t(int_pressure));\n          recalc_pressure_nodes[n->_idx] = packed;\n        } else {\n          recalc_pressure_nodes[n->_idx] = int_pressure;\n          recalc_pressure_nodes[n->_idx] |= (float_pressure << 16);\n        }")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "    // Keep best latency found\n    cand_cnt++;",
+                 "    // Overlap load-to-use latency with independent arithmetic. No oop/klass,\n    // vector, fence, store or atomic opcodes; existing dependencies remain.\n    const bool n_load = prefer_loads && n_choice == 2 &&\n        (iop == Op_LoadB || iop == Op_LoadUB || iop == Op_LoadS ||\n         iop == Op_LoadUS || iop == Op_LoadI || iop == Op_LoadL ||\n         iop == Op_LoadF || iop == Op_LoadD);\n    // Keep best latency found\n    cand_cnt++;")
+    replace_once(root / "src/hotspot/share/opto/lcm.cpp",
+                 "            (latency == n_latency &&\n             (score < n_score))))))) {\n      choice  = n_choice;\n      latency = n_latency;\n      score   = n_score;",
+                 "            (latency == n_latency &&\n             (score < n_score || (score == n_score && n_load && !best_load)))))))) {\n      choice  = n_choice;\n      latency = n_latency;\n      score   = n_score;\n      best_load = n_load;")
+
+
 def main(root):
     flags = root / "make/autoconf/flags-cflags.m4"
     for expected in ('C_O_FLAG_HIGHEST_JVM="-O3"', 'C_O_FLAG_HI="-O3"'):
@@ -127,6 +155,7 @@ def main(root):
             raise RuntimeError("HotSpot LTO implementation changed: " + expected)
     apply_native_policy(root)
     align_sources(root)
+    apply_c2_scheduling(root)
     if os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1":
         for key in ("C_O_FLAG_HIGHEST_JVM", "C_O_FLAG_HIGHEST", "C_O_FLAG_HI"):
             replace_once(flags, key + '="-O3"', key + '="-O2"')
@@ -151,7 +180,7 @@ def main(root):
                  "// GG2: unified logging is opt-in; explicit -Xlog remains supported.")
     replace_once(log, "ts->set_output_level(StdoutLog, LogLevel::Default);",
                  "ts->set_output_level(StdoutLog, LogLevel::Off);")
-    print("Applied R7 centralized native optimization policy, preserved ISA/signal/lookup contracts, HotSpot passes, zlib-ng and quiet logging.")
+    print("Applied R8 C2 scheduling candidate and R7 centralized native optimization policy, preserved ISA/signal/lookup contracts, HotSpot passes, zlib-ng and quiet logging.")
 
 
 if __name__ == "__main__":

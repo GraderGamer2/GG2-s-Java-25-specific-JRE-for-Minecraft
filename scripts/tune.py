@@ -8,6 +8,14 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROFILES = {
+    "c2-scheduler-upstream": ["-XX:+UnlockDiagnosticVMOptions", "-XX:-GG2C2LoadScheduling", "-XX:-GG2C2PressureScheduling"],
+    "c2-load-off": ["-XX:+UnlockDiagnosticVMOptions", "-XX:-GG2C2LoadScheduling"],
+    "c2-pressure-off": ["-XX:+UnlockDiagnosticVMOptions", "-XX:-GG2C2PressureScheduling"],
+    "c2-both-on": ["-XX:+UnlockDiagnosticVMOptions", "-XX:+GG2C2LoadScheduling", "-XX:+GG2C2PressureScheduling"],
+    "c2-reg-scheduling-off": ["-XX:-OptoRegScheduling"],
+    "tlab-waste-2": ["-XX:TLABWasteTargetPercent=2"],
+    "tlab-waste-4": ["-XX:TLABWasteTargetPercent=4"],
+    "tlab-no-resize": ["-XX:-ResizeTLAB"],
     "pretouch": ["-XX:+AlwaysPreTouch"],
     "prefetch-distance-128": ["-XX:AllocatePrefetchDistance=128"],
     "prefetch-distance-256": ["-XX:AllocatePrefetchDistance=256"],
