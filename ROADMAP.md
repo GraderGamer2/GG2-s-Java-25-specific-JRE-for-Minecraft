@@ -52,3 +52,14 @@ R4 also provides sequential full-build comparison runner (GCC 14/15/16, O2/O3, i
 - [x] Add LTO and IPA to 16 further native targets (instrumentation, management, prefs, attach, audio, networking, auth, debug and graphics), 30 JDK library targets total, HotSpot LTRANS devirtualization, whole-source inventory and actual compile coverage. Preserve upstream per-library O2/O3/Os and special ISA/signal/FFI handling.
 - [x] Implement static C++ runtime selection, versioned ELF dependency audit and compiler provenance.
 - [ ] Execute and validate GCC 16 build, R4/R5 release gates and physical Minecraft compatibility. Analyze inventory outputs and compare performance before changing JVM-generated code; no claim of whole-source semantic review. Review libsimdsort ISA dispatch, signal interposition, fallback linker and conditional bundled libraries individually before further LTO. JIT/C2, GC barrier and allocation path changes require measured evidence. Full tier1 remains local experimental support.
+
+## R6 staged optimization batch
+
+- [x] Review R4 logs: native build, regression and checksums passed; GitHub release creation failed HTTP 403 (run 47652705609). R5 is building GCC 16 separately. Do not confuse publication with compilation failure.
+- [x] Stage SCTP, AVX2 SIMD sort (AVX512 TU stays non-LTO), conditional bundled FreeType and fallback linker LTO. Preserve signal interposition and syslookup symbol roots. Add sorting correctness checks.
+- [x] Stage GCC 16 incremental-LTO link cache with compiler-image key, soft 1024 entry limit and 2 GiB save cap; report effective GCC target/optimizer settings. Retain exact JDK cache and ccache.
+- [x] Stage upload of complete checksum-verified dist as Actions artifact before release creation, protecting against publication failure.
+- [ ] Validate R5 first; review its real compile/source inventory and any failures. Rebase/merge this staged commit only when owner requests a build, with one workflow. R6 compilation and correctness remain unverified.
+- [ ] Measure incremental LTO partitioning effects, actual cache hits, and physical Minecraft FPS/frame-time results. Additional C2/GC source optimization remains dependent on real profiles. System FreeType is unchanged; fallback linker is normally off. Keep libjsig/libsyslookup behavior intact and no global AVX512/unsafe math flags.
+
+Additional R6 gate: forced AVX2 ZGC + compact headers smoke invocation with exact primitive-sort contents against independent object-sort reference. Actual intrinsic selection and physical Minecraft validation still require measurement.

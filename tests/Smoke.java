@@ -31,6 +31,25 @@ public final class Smoke {
         check((long)method.invoke(null, 10) == 205, "reflection");
         for (int i = 0; i < 30000; i++) sink = hot(1000);
         check(sink == 1505500L, "JIT arithmetic");
+        // Exercise integer sorting over different patterns and enough repeated
+        // calls to allow C2 and its SIMD dispatch to become hot.
+        Random sortRandom = new Random(271828);
+        int[] original = new int[8192];
+        for (int i = 0; i < original.length; i++) original[i] = sortRandom.nextInt();
+        for (int round = 0; round < 96; round++) {
+            int[] sorted = original.clone();
+            sorted[round] = round;
+            int[] expectedInput = sorted.clone();
+            Arrays.sort(sorted);
+            for (int i = 1; i < sorted.length; i++)
+                check(sorted[i - 1] <= sorted[i], "SIMD integer sort order");
+            // Compare exact contents using the separate object sorting implementation.
+            Integer[] reference = new Integer[expectedInput.length];
+            for (int i = 0; i < reference.length; i++) reference[i] = expectedInput[i];
+            Arrays.sort(reference);
+            for (int i = 0; i < sorted.length; i++)
+                check(sorted[i] == reference[i], "SIMD integer sort data");
+        }
         byte[] data = new byte[1024 * 1024];
         new Random(42).nextBytes(data);
         ByteArrayOutputStream out = new ByteArrayOutputStream();

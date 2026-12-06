@@ -17,6 +17,10 @@ done
 "$jre/bin/java" -Xms256m -Xmx512m -XX:+UseZGC -XX:+UseCompactObjectHeaders \
     -Djava.awt.headless=true --enable-native-access=ALL-UNNAMED \
     -javaagent:"$tmp/agent.jar" -cp "$tmp" Smoke "$tmp/libsmoke.so"
+# Exercise the actual Zen 3 maximum AVX level even on an AVX512 CI host.
+"$jre/bin/java" -Xms256m -Xmx512m -Xbatch -XX:UseAVX=2 -XX:+UseZGC -XX:+UseCompactObjectHeaders \
+    -Djava.awt.headless=true --enable-native-access=ALL-UNNAMED \
+    -javaagent:"$tmp/agent.jar" -cp "$tmp" Smoke "$tmp/libsmoke.so"
 xvfb-run -a "$jre/bin/java" -Djava.awt.headless=false -cp "$tmp" DesktopSmoke
 "$jre/bin/java" -Xshare:on -version
 "$jre/bin/java" -Xshare:on -XX:+UseCompactObjectHeaders -version

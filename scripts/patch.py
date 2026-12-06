@@ -92,6 +92,17 @@ def main(root):
     enable_library_lto(fonts, "BUILD_LIBSPLASHSCREEN", explicit_cxx=True, link_opt="-Os")
     # Preserve upstream optimization levels and platform-specific flags.
     enable_library_lto(fonts, "BUILD_LIBMLIB_IMAGE")
+    # Only applies when a bundled FreeType is built; system FreeType is unchanged.
+    enable_library_lto(fonts, "BUILD_LIBFREETYPE")
+    # Keep AVX512 implementation available for dispatch on CI hosts, but
+    # do not allow its IR to participate in cross-ISA link-time optimization.
+    enable_library_lto(base_libs, "BUILD_LIBSIMD_SORT", explicit_cxx=True)
+    replace_once(base_libs, "      CXXFLAGS := -std=c++17,",
+                 "      CXXFLAGS := -std=c++17, \\\n"
+                 "      avx512-linux-qsort.cpp_CXXFLAGS := -fno-lto,")
+    # Preserve libffi calls and default compile optimization in the optional
+    # fallback linker. It is not enabled by default on Linux x86_64.
+    enable_library_lto(base_libs, "BUILD_LIBFALLBACKLINKER", link_opt="-O2")
     enable_library_lto(awt, "BUILD_LIBJAWT", explicit_cxx=True, link_opt="-O2")
     module_targets = (
         ("java.instrument", "BUILD_LIBINSTRUMENT", "-O2"),
@@ -101,6 +112,7 @@ def main(root):
         ("jdk.management", "BUILD_LIBMANAGEMENT_EXT", "-O3"),
         ("jdk.management.agent", "BUILD_LIBMANAGEMENT_AGENT", "-O2"),
         ("jdk.net", "BUILD_LIBEXTNET", "-O2"),
+        ("jdk.sctp", "BUILD_LIBSCTP", "-O2"),
         ("java.desktop", "BUILD_LIBJSOUND", "-O2"),
         ("jdk.crypto.cryptoki", "BUILD_LIBJ2PKCS11", "-O2"),
         ("java.smartcardio", "BUILD_LIBJ2PCSC", "-O2"),
@@ -143,7 +155,7 @@ def main(root):
                  "// GG2: unified logging is opt-in; explicit -Xlog remains supported.")
     replace_once(log, "ts->set_output_level(StdoutLog, LogLevel::Default);",
                  "ts->set_output_level(StdoutLog, LogLevel::Off);")
-    print("Applied R5 expanded runtime native LTO/IPA, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
+    print("Applied R6 native LTO/IPA, isolated SIMD-sort ISA flags, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
 
 
 if __name__ == "__main__":

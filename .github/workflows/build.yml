@@ -93,6 +93,15 @@ jobs:
         with:
           path: .cache/compiled-jdk
           key: jdk-image-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.boot_sha256 }}-${{ steps.resolve.outputs.tag }}-${{ hashFiles('upstream.json', 'scripts/build.py', 'scripts/patch.py') }}
+      - name: Restore GCC 16 incremental LTO cache
+        id: lto-cache
+        if: steps.resolve.outputs.build == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/incremental-lto
+          key: incremental-lto-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            incremental-lto-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.tag }}-
       - name: Compile, audit, test and package
         if: steps.resolve.outputs.build == 'true'
         run: |
@@ -159,6 +168,16 @@ jobs:
       - name: Verify release checksums
         if: steps.resolve.outputs.build == 'true'
         run: cd dist && sha256sum -c SHA256SUMS
+      # Preserve verified distributions even if GitHub release creation is denied.
+      - name: Upload verified distribution
+        if: steps.resolve.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.release }}-verified
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Publish tested candidate and corresponding source
         if: steps.resolve.outputs.build == 'true'
         env:
@@ -169,3 +188,21 @@ jobs:
             --title "$RELEASE | Ryzen 7 7735HS Minecraft JRE" \
             --prerelease --latest=false \
             --notes "Unofficial Zen 3 Java 25 build, compiled with pinned GCC 16.2.0. Compiler-command audit, JVM smoke tests and targeted jtreg tests passed. Actual Cleanroom/Minecraft compatibility and Ryzen 7 7735HS performance are not yet validated. Includes matching modified OpenJDK source, build instructions, and SHA-256 checksums."
+      - name: Check incremental LTO cache size
+        id: lto-size
+        if: always() && steps.resolve.outputs.build == 'true'
+        run: |
+          if [ -d .cache/incremental-lto ]; then
+            bytes=$(du -sb .cache/incremental-lto | cut -f1)
+            echo "Incremental LTO cache: $bytes bytes"
+            if [ "$bytes" -le 2147483648 ] && [ "$bytes" -gt 0 ]; then
+              echo "save=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Save incremental LTO cache
+        if: always() && steps.lto-size.outputs.save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/incremental-lto
+          key: incremental-lto-v1-${{ steps.toolchain.outputs.image }}-${{ steps.resolve.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}

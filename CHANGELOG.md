@@ -1,5 +1,12 @@
 # Changelog
 
+## R6 staged — not built
+
+- R4 compiled and passed regression/checksum verification, but GitHub release publication returned HTTP 403. R5 GCC 16 build running at staging time.
+- Additional LTO/IPA for SCTP and AVX2 SIMD sorting; AVX512 implementation stays in a non-LTO translation unit. Conditional bundled FreeType and fallback linker LTO. Add sorting smoke/regression checks.
+- Enable GCC 16 incremental LTO cache for release links, soft entry limit and bounded saved cache, with effective optimization/target reports.
+- Upload verified runtime/source/report distribution before release publication; preserve download access if release creation fails. Staged only, no new workflow.
+
 ## R5 GCC 16.2.0 release candidate — unvalidated
 
 - Pin official GCC 16.2.0 SHA-512 and build C/C++ compiler in a separate cached Debian 13 Docker stage. Require exact compiler version and audit actual HotSpot/library compiler paths. Static C++ runtime selection and all dynamic ELF dependency versions checked against Debian 13, no private compiler prefix dependency. Warnings remain visible, but are not automatically fatal for the new compiler.

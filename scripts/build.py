@@ -26,11 +26,14 @@ NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "l
               "libawt_headless", "libsplashscreen", "libinstrument", "libmanagement",
               "libprefs", "libattach", "libmanagement_ext", "libmanagement_agent",
               "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss",
-              "libjaas", "libdt_socket", "libjdwp", "libmlib_image", "libjawt")
+              "libjaas", "libdt_socket", "libjdwp", "libmlib_image", "libjawt", "libsctp",
+              "libsimdsort", "libfreetype", "libfallbackLinker")
+OPTIONAL_NATIVE_LTO = {"libfreetype", "libfallbackLinker"}
+RELEASE_INCREMENTAL_LTO = os.environ.get("GITHUB_ACTIONS") == "true"
 NATIVE_LINK_OPT = {name: "-O2" for name in (
     "libawt_xawt", "libawt_headless", "libinstrument", "libattach", "libmanagement_agent",
     "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss", "libjaas",
-    "libdt_socket", "libjdwp", "libjawt")}
+    "libdt_socket", "libjdwp", "libjawt", "libsctp", "libfallbackLinker")}
 NATIVE_LINK_OPT["libsplashscreen"] = "-Os"
 O2_EXPERIMENT = os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1"
 RELR = "-Wl,-z,pack-relative-relocs"
@@ -249,6 +252,18 @@ def audit(build):
         units = [(p, c) for p, c in compiles(library) if library in Path(p).parts]
         native_links = [(p, c) for p, c in commands
                         if library in Path(p).parts and "_run_ld.cmdline" in p]
+        if library in OPTIONAL_NATIVE_LTO and not units and not native_links:
+            native_report[library] = {"status": "not built by upstream configuration"}
+            continue
+        if library == "libsimdsort":
+            avx512 = [(p, c) for p, c in units if "avx512-linux-qsort.cpp" in c]
+            require(len(avx512) == 1 and last_flag(avx512[0][1],
+                    r"(?<!\S)(?:-flto(?:=[^\s]+)?|-fno-lto)(?!\S)") == "-fno-lto",
+                    "SIMD sort AVX512 translation unit must stay outside LTO")
+            require(all(cpu_ok(c) for _, c in avx512), "Unexpected SIMD base ISA")
+            units = [(p, c) for p, c in units if "avx512-linux-qsort.cpp" not in c]
+            require(len(units) == 1 and "avx2-linux-qsort.cpp" in units[0][1],
+                    "Unexpected SIMD-sort source layout")
         required_flags = ["-flto=auto", "-fipa-pta", "-fno-plt"]
         if library == "libjimage":
             required_flags.append("-fno-semantic-interposition")
@@ -289,6 +304,11 @@ def audit(build):
         level = last_flag(command, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)") or "unspecified"
         row["levels"][level] = row["levels"].get(level, 0) + 1
     report["native_compile_coverage"] = coverage
+    if RELEASE_INCREMENTAL_LTO:
+        require(all("-flto-incremental=" in command and "-flto-partition=cache" in command
+                    and "-flto-incremental-cache-size=1024" in command for _, command in links),
+                "HotSpot incremental LTO link flags missing")
+    report["release_incremental_lto"] = RELEASE_INCREMENTAL_LTO
     return report
 
 
@@ -364,14 +384,15 @@ def build_runtime(tree):
         require(not os.environ.get("GITHUB_ACTIONS"), "Full tier1 trial is local only")
         jtreg = json.loads((WORK / "jtreg-preflight.json").read_text())["jar"]
         args.append("--with-jtreg=" + str(Path(jtreg).parent.parent))
-    # GCC 15+ only; experimental local linking option, never a release default.
-    if os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
-        require(not os.environ.get("GITHUB_ACTIONS"), "Incremental LTO experiment is local only")
+    # GCC 16 release links use a bounded incremental LTO cache. A locally
+    # selected GCC 15+ can also opt in; never use incompatible compiler IR.
+    if RELEASE_INCREMENTAL_LTO or os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
         require(int(run(CC, "-dumpversion", capture=True).strip().split(".")[0]) >= 15,
                 "Incremental LTO requires GCC 15+")
         incremental = CACHE / "incremental-lto"
         incremental.mkdir(parents=True, exist_ok=True)
         args = [a + " -flto-incremental=" + str(incremental)
+                + " -flto-partition=cache -flto-incremental-cache-size=1024"
                 if a.startswith("--with-extra-ldflags=") else a for a in args]
     # OpenJDK derives its default build name from USER or whoami, which
     # may be absent when a container runs as a host numeric UID.
@@ -507,6 +528,14 @@ def main():
     report["gcc"] = run(CC, "--version", capture=True)
     report["gcc_source"] = LOCK["release_compiler"] if os.environ.get("GITHUB_ACTIONS") else None
     report["gcc_configuration"] = run(CC, "-v", capture=True)
+    report["gcc_target_options"] = run(CC, "-march=znver3", "-mtune=znver3",
+                                      "-Q", "--help=target", capture=True)
+    report["gcc_o3_options"] = run(CC, "-O3", "-march=znver3", "-mtune=znver3",
+                                  "-Q", "--help=optimizers", capture=True)
+    incremental = CACHE / "incremental-lto"
+    if incremental.is_dir():
+        report["incremental_lto_cache_bytes"] = sum(p.stat().st_size for p in incremental.rglob("*")
+                                                    if p.is_file())
     run("python3", ROOT / "scripts/source-inventory.py", SOURCE, DIST / "source-inventory.json")
     report["g++"] = run(CXX, "--version", capture=True)
     report["jtreg"] = json.loads((WORK / "jtreg-result.json").read_text())

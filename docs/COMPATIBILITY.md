@@ -15,3 +15,7 @@ R3 removes empty Graal compiler placeholders only, not JVMCI itself. Adds graphi
 R4 packs ELF relative relocations, intentionally targeting Debian 13 (not older glibc distributions). R4 keeps debug and major runtime modules by default; optional local minimal-debug build may remove debugger functionality and must be tested separately. Extra image codec/ICC smoke and upstream image tests guard the wider native LTO. R3 is a fallback. No Minecraft settings changed.
 
 R5 requires GCC 16.2.0 and links C++ runtime statically as supported by OpenJDK configure, preserving Debian 13 glibc target. Each dynamically linked runtime ELF is checked with ldd -v using packaged Java library directories plus normal system lookup; reject unresolved libraries/symbol versions and compiler prefix paths. This does not prove all dlopen paths or actual Minecraft compatibility. GCC 16 build and new LTO targets remain unvalidated until CI completes.
+
+R6 keeps AVX512 sorting implementation for runtime dispatch on capable CPUs but excludes that translation unit from LTO; AVX2 implementation receives LTO for Zen 3 target. Adds sorting checks. No system allocator, game settings, collector defaults or language semantics changed. Full candidate remains uncompiled.
+
+A separate forced UseAVX=2 smoke invocation uses ZGC, compact headers and Xbatch on CI, even if the runner supports AVX512. Integer sort checks compare exact results against independent boxed-object sorting. These tests do not replace a real Ryzen machine or prove the intrinsic is always selected.
