@@ -14,7 +14,7 @@ libextnet libjsound libj2pkcs11 libj2pcsc libj2gss libjaas libdt_socket libjdwp
 libmlib_image libjawt libsctp libsimdsort librmi libjsig libsyslookup
 """.split())
 OPTIONAL_LIBRARIES = frozenset(("libfreetype", "libfallbackLinker"))
-ASSEMBLY_LIBRARIES = {"libjsvml": "Hand-written SIMD transcendental math; no C/C++ IR"}
+ASSEMBLY_LIBRARIES = {"libjsvml": "Hand-written SIMD transcendental math; no C/C++ IR; l9 entries audited for 32-byte alignment"}
 BUILD_ONLY = frozenset(("libsaproc", "libjpackageapplauncheraux"))
 RETAINED_EXECUTABLES = frozenset(("java", "keytool", "jcmd", "jfr", "jexec", "jspawnhelper"))
 # Signal interposition and system lookup deliberately retain their linker roots.

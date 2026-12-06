@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import time
 from pathlib import Path
+from vector_math import audit_binary as audit_vector_math
 from native_policy import (ADVANCED, COMMON, SECTIONS, REQUIRED_LIBRARIES, OPTIONAL_LIBRARIES,
                            ASSEMBLY_LIBRARIES, BUILD_ONLY, RETAINED_EXECUTABLES, NO_SECTION_GC,
                            LINK_OPT_EXCEPTIONS, SEMANTIC_FLAGS)
@@ -356,7 +357,8 @@ def cache_identity(tree):
               "cxx": run(CXX, "--version", capture=True),
               "build_script": sha256(Path(__file__)),
               "patch_script": sha256(ROOT / "scripts/patch.py"),
-              "native_policy": sha256(ROOT / "scripts/native_policy.py")}
+              "native_policy": sha256(ROOT / "scripts/native_policy.py"),
+              "vector_math": sha256(ROOT / "scripts/vector_math.py")}
     if any(os.environ.get(name) == "1" for name in (
             "GG2_EXPERIMENTAL_INCREMENTAL_LTO", "GG2_EXPERIMENTAL_NATIVE_O2",
             "GG2_EXPERIMENTAL_TIER1", "GG2_EXPERIMENTAL_MINIMAL_DEBUG")):
@@ -523,7 +525,7 @@ def build_runtime(tree):
             library = name.removesuffix(".so")
             if library in ASSEMBLY_LIBRARIES:
                 require(library in report["assembly_only_libraries"], "Missing assembly audit: " + library)
-                coverage_by_binary[relative] = "assembly only; preserved upstream"
+                coverage_by_binary[relative] = "assembly; targeted l9 entry alignment, upstream arithmetic preserved"
             else:
                 require(report["additional_native_lto"].get(library, {}).get("compile_units", 0) > 0,
                         "Unaudited shipped native library: " + relative)
@@ -535,6 +537,7 @@ def build_runtime(tree):
         else:
             raise RuntimeError("Unclassified shipped ELF: " + relative)
     report["shipped_native_policy_coverage"] = coverage_by_binary
+    report["svml_entry_alignment"] = audit_vector_math(runtime / "lib/libjsvml.so")
     # Explicitly preserve dynamic API roots for the special libraries.
     jsig = run("nm", "-D", "--defined-only", runtime / "lib/libjsig.so", capture=True)
     for symbol in ("signal", "sigset", "sigaction", "JVM_begin_signal_setting",

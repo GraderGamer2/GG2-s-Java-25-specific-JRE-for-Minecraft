@@ -5,7 +5,7 @@ jre="$(realpath "$2")"
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-"$jdk/bin/javac" --add-modules jdk.incubator.vector -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java" "$here/DesktopSmoke.java" "$here/NativeCoverageSmoke.java"
+"$jdk/bin/javac" --add-modules jdk.incubator.vector -d "$tmp" "$here/Smoke.java" "$here/SmokeAgent.java" "$here/DesktopSmoke.java" "$here/NativeCoverageSmoke.java" "$here/VectorMathProbe.java"
 printf 'Premain-Class: SmokeAgent\n' > "$tmp/manifest"
 "$jdk/bin/jar" --create --file "$tmp/agent.jar" --manifest "$tmp/manifest" -C "$tmp" SmokeAgent.class
 gcc -shared -fPIC -O3 -march=znver3 -I"$jdk/include" -I"$jdk/include/linux" "$here/smoke.c" -o "$tmp/libsmoke.so"
@@ -28,6 +28,8 @@ timeout 90 env LD_PRELOAD="$jre/lib/libjsig.so" "$jre/bin/java" -Xms128m -Xmx512
     -Xbatch -XX:UseAVX=2 -XX:+UseZGC -XX:+UseCompactObjectHeaders \
     --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
     -cp "$tmp" NativeCoverageSmoke
+timeout 180 "$jre/bin/java" -Xms128m -Xmx512m -Xbatch -XX:UseAVX=2 -XX:+UseZGC \
+    -XX:+UseCompactObjectHeaders --add-modules jdk.incubator.vector -cp "$tmp" VectorMathProbe
 "$jre/bin/keytool" -help > "$tmp/keytool-help" 2>&1
 "$jre/bin/jcmd" -l > "$tmp/jcmd-list"
 "$jre/bin/jfr" help > "$tmp/jfr-help"

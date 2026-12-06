@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 from native_policy import ADVANCED, COMMON, SECTIONS
+from vector_math import align_sources
 
 
 def replace_once(path, old, new):
@@ -125,6 +126,7 @@ def main(root):
         if expected not in lto:
             raise RuntimeError("HotSpot LTO implementation changed: " + expected)
     apply_native_policy(root)
+    align_sources(root)
     if os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1":
         for key in ("C_O_FLAG_HIGHEST_JVM", "C_O_FLAG_HIGHEST", "C_O_FLAG_HI"):
             replace_once(flags, key + '="-O3"', key + '="-O2"')
