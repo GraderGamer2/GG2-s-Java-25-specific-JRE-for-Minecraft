@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed source transformations, deliberately scoped to reviewed code."""
 import sys
+import os
 import re
 from pathlib import Path
 
@@ -27,12 +28,12 @@ def promote_library(path, name):
     path.write_text(text[:start] + block.replace("OPTIMIZATION := LOW,", "OPTIMIZATION := HIGH,", 1) + text[end:])
 
 
-def enable_library_lto(path, name, extra="", explicit_cxx=False, ipa=True):
+def enable_library_lto(path, name, extra="", explicit_cxx=False, ipa=True, link_opt="-O3"):
     text = path.read_text()
     # Anchor to the entire named SetupJdkLibrary call; closing )) must be
     # a separate makefile line, not an embedded $(call ...) expression.
-    pattern = re.compile(r"(?ms)^[$][(]eval [$][(]call SetupJdkLibrary, "
-                         + re.escape(name) + r",.*?^\)\)")
+    pattern = re.compile(r"(?ms)^([ \t]*)[$][(]eval [$][(]call SetupJdkLibrary, "
+                         + re.escape(name) + r",.*?^\1\)\)")
     matches = list(pattern.finditer(text))
     if len(matches) != 1:
         raise RuntimeError("Unexpected LTO library context: " + name)
@@ -51,10 +52,12 @@ def enable_library_lto(path, name, extra="", explicit_cxx=False, ipa=True):
     if extra:
         common += " " + extra
     flags = common + " -fno-fat-lto-objects"
-    block = block[:-2] + "    CFLAGS_linux := " + flags + ", \\\n"
+    indent = match.group(1)
+    field_indent = indent + "    "
+    block = block[:-(len(indent) + 2)] + field_indent + "CFLAGS_linux := " + flags + ", \\\n"
     if explicit_cxx:
-        block += "    CXXFLAGS_linux := " + flags + ", \\\n"
-    block += "    LDFLAGS_linux := -O3 " + common + ", \\\n))"
+        block += field_indent + "CXXFLAGS_linux := " + flags + ", \\\n"
+    block += field_indent + "LDFLAGS_linux := " + link_opt + " " + common + ", \\\n" + indent + "))"
     path.write_text(text[:match.start()] + block + text[match.end():])
 
 
@@ -72,14 +75,31 @@ def main(root):
     promote_library(core, "BUILD_LIBJIMAGE")
     base_libs = root / "make/modules/java.base/Lib.gmk"
     promote_library(base_libs, "BUILD_LIBNET")
-    for name in ("BUILD_LIBJAVA", "BUILD_LIBZIP", "BUILD_LIBJIMAGE"):
+    for name in ("BUILD_LIBJAVA", "BUILD_LIBZIP", "BUILD_LIBJIMAGE", "BUILD_LIBVERIFY", "BUILD_LIBJLI"):
         enable_library_lto(core, name, extra="-fno-semantic-interposition" if name == "BUILD_LIBJIMAGE" else "")
     for name in ("BUILD_LIBNET", "BUILD_LIBNIO"):
         enable_library_lto(base_libs, name)
     awt = root / "make/modules/java.desktop/lib/AwtLibraries.gmk"
     fonts = root / "make/modules/java.desktop/lib/ClientLibraries.gmk"
-    enable_library_lto(awt, "BUILD_LIBAWT", ipa=False)
-    enable_library_lto(fonts, "BUILD_LIBFONTMANAGER", explicit_cxx=True, ipa=False)
+    enable_library_lto(awt, "BUILD_LIBAWT")
+    enable_library_lto(fonts, "BUILD_LIBFONTMANAGER", explicit_cxx=True)
+    # Keep upstream LOW for XAWT and headless, SIZE for splashscreen.
+    # LTO must not silently change those library-level optimization choices.
+    for name in ("BUILD_LIBAWT_HEADLESS", "BUILD_LIBAWT_XAWT"):
+        enable_library_lto(awt, name, link_opt="-O2")
+    for name in ("BUILD_LIBJAVAJPEG", "BUILD_LIBLCMS"):
+        enable_library_lto(fonts, name)
+    enable_library_lto(fonts, "BUILD_LIBSPLASHSCREEN", explicit_cxx=True, link_opt="-Os")
+    # Local A/B build only, preserving intentional LOW/SIZE and per-file flags.
+    if os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1":
+        if os.environ.get("GITHUB_ACTIONS"):
+            raise RuntimeError("O2 experiment is local only")
+        for key in ("C_O_FLAG_HIGHEST_JVM", "C_O_FLAG_HIGHEST", "C_O_FLAG_HI"):
+            replace_once(flags, key + '="-O3"', key + '="-O2"')
+        for path in (core, base_libs, awt, fonts):
+            text = path.read_text()
+            path.write_text(text.replace("LDFLAGS_linux := -O3 -flto=auto",
+                                         "LDFLAGS_linux := -O2 -flto=auto"))
     jvm = root / "make/hotspot/lib/JvmFeatures.gmk"
     advanced = "-fipa-pta -mprefer-vector-width=256 -falign-functions=32 -falign-loops=32 -floop-nest-optimize"
     replace_once(jvm, "-fno-fat-lto-objects\n", "-fno-fat-lto-objects " + advanced + "\n")
@@ -101,7 +121,7 @@ def main(root):
                  "// GG2: unified logging is opt-in; explicit -Xlog remains supported.")
     replace_once(log, "ts->set_output_level(StdoutLog, LogLevel::Default);",
                  "ts->set_output_level(StdoutLog, LogLevel::Off);")
-    print("Applied R3 native LTO, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
+    print("Applied R4 expanded native LTO/IPA, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
 
 
 if __name__ == "__main__":

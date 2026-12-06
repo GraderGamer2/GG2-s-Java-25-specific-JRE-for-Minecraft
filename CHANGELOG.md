@@ -1,5 +1,13 @@
 # Changelog
 
+## R4 consolidated native/linker batch — unvalidated
+
+- R3 passed targeted jtreg and was published (run 47530238031; 70,542,757 bytes).
+- Extend full LTO and IPA-PTA to libverify, libjli, libjavajpeg, liblcms, libawt_xawt, libawt_headless and libsplashscreen; enable IPA for AWT/fontmanager. Retain O2/SIZE upstream defaults where appropriate.
+- Add native no-PLT, packed ELF relative relocations with execution preflight and DT_RELR inspection, generic zlib-ng LTO with per-ISA exclusions intact and actual archive LTO audit.
+- Add JPEG/color conversion smoke and targeted upstream image tests. Add local GCC 15/16 source construction helper, O2 and minimal debugging/module trials, additional Zen 3 thread/cache/huge-page/runtime tests and real repeatable Java-process timing harness.
+- No hardware benchmark results or source-level JIT/GC gains claimed; R4 awaits CI. No runtime flags forced.
+
 ## R3 regression harness repair — 2026-12-05
 
 - Run 47527830780 compiled R3 and passed native command audits, 69 zlib-ng tests, all Java/GC/CDS/native dependency checks and graphical AWT smoke. Publication stopped before jtreg execution because the checksum-verified provider archive jtreg-8.3+1.zip internally reports jtreg 8.3-dev+0.
@@ -46,3 +54,5 @@
 - No compiled binary or physical-hardware benchmark verified at authoring time.
 
 R3 supplemental tooling (same consolidated commit): opt-in local allocator comparison, JIT/GC/perf profiling, application CDS and class-only AOT without method-profile training/replay, local jlink compression and GCC 15+ incremental LTO experiments. Weekly apt cache refresh. No speculative runtime defaults or global allocator changes.
+
+R4 supplemental tooling in the same batch: isolated sequential full JRE variant runner, opt-in full tier1 build/test, effective JVM flag capture and report any excluded modules restored by jlink dependency closure.

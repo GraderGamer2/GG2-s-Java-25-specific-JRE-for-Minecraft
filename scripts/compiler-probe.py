@@ -27,7 +27,8 @@ int main(void) {
 }
 '''
 FLAGS = ["-fipa-pta", "-fno-semantic-interposition", "-mprefer-vector-width=256",
-         "-falign-functions=32", "-falign-loops=32", "-floop-nest-optimize"]
+         "-falign-functions=32", "-falign-loops=32", "-floop-nest-optimize",
+         "-fno-plt", "-Wl,-z,pack-relative-relocs"]
 
 
 def main():
@@ -45,7 +46,7 @@ def main():
         for cc in args.compiler:
             version = subprocess.check_output([cc, "--version"], text=True)
             major = int(subprocess.check_output([cc, "-dumpversion"], text=True).split(".")[0])
-            variants = [[], *[[x] for x in FLAGS], FLAGS]
+            variants = [[], *[[x] for x in FLAGS], FLAGS, ["-O2"], ["-O2", *FLAGS]]
             if major >= 15:
                 cache = root / ("lto-" + str(major))
                 cache.mkdir(exist_ok=True)

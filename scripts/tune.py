@@ -12,6 +12,9 @@ PROFILES = {
     "prefetch-distance-128": ["-XX:AllocatePrefetchDistance=128"],
     "prefetch-distance-256": ["-XX:AllocatePrefetchDistance=256"],
     "prefetch-step-64": ["-XX:AllocatePrefetchStepSize=64"],
+    "prefetch-write": ["-XX:AllocatePrefetchInstr=3"],
+    "prefetch-lines-2": ["-XX:AllocatePrefetchLines=2"],
+    "prefetch-lines-4": ["-XX:AllocatePrefetchLines=4"],
     "prefetch-disabled": ["-XX:AllocatePrefetchStyle=0"],
     "code-cache-384m": ["-XX:ReservedCodeCacheSize=384m"],
     "compiler-threads-4": ["-XX:CICompilerCount=4"],
@@ -26,6 +29,19 @@ PROFILES = {
     "xmm-object-init": ["-XX:+UseXMMForObjInit"],
     "no-xmm-arraycopy": ["-XX:-UseXMMForArrayCopy"],
     "no-superword": ["-XX:-UseSuperWord"],
+    "compiler-threads-2": ["-XX:CICompilerCount=2"],
+    "compiler-threads-6": ["-XX:CICompilerCount=6"],
+    "gc-threads-4-2": ["-XX:ParallelGCThreads=4", "-XX:ConcGCThreads=2"],
+    "gc-threads-8-2": ["-XX:ParallelGCThreads=8", "-XX:ConcGCThreads=2"],
+    "gc-threads-8-4": ["-XX:ParallelGCThreads=8", "-XX:ConcGCThreads=4"],
+    "gc-threads-12-4": ["-XX:ParallelGCThreads=12", "-XX:ConcGCThreads=4"],
+    "code-cache-512m": ["-XX:ReservedCodeCacheSize=512m"],
+    "segmented-cache": ["-XX:ReservedCodeCacheSize=384m", "-XX:NonNMethodCodeHeapSize=12m",
+                        "-XX:ProfiledCodeHeapSize=156m", "-XX:NonProfiledCodeHeapSize=216m"],
+    "fpu-spilling-off": ["-XX:-UseFPUForSpilling"],
+    "z-allocation-spike-3": ["-XX:ZAllocationSpikeTolerance=3.0"],
+    "thp": ["-XX:+UseTransparentHugePages"],
+    "pretouch-thp": ["-XX:+AlwaysPreTouch", "-XX:+UseTransparentHugePages"],
     "gc-g1": [], "gc-shenandoah": [], "gc-parallel": [],
 }
 GCS = {"gc-g1": "G1GC", "gc-shenandoah": "ShenandoahGC", "gc-parallel": "ParallelGC"}
@@ -48,17 +64,20 @@ def main():
         flags = PROFILES[name]
         gc = GCS.get(name, "ZGC")
         probe = subprocess.run([java, "-XX:+Use" + gc, "-XX:+UseCompactObjectHeaders",
-                                *flags, "-version"], capture_output=True, text=True)
+                                *flags, "-XX:+PrintFlagsFinal", "-version"],
+                               capture_output=True, text=True)
         if probe.returncode:
             report[name] = {"status": "unsupported", "diagnostic": probe.stderr}
             continue
+        (out / (name + "-effective-flags.txt")).write_text(probe.stdout + "\n" + probe.stderr)
         command = [sys.executable, str(ROOT / "scripts/benchmark.py"), "--javac", args.javac,
                    "--baseline", java, "--candidate", java, "--rounds", str(args.rounds),
                    "--heap", args.heap, "--candidate-gc", gc, "--out", str(out / (name + ".json")),
                    *["--candidate-flag=" + flag for flag in flags]]
         result = subprocess.run(command)
         report[name] = {"status": "complete" if result.returncode == 0 else "failed",
-                        "gc": gc, "flags": flags, "exit": result.returncode}
+                        "gc": gc, "flags": flags, "exit": result.returncode,
+                        "effective_flags": name + "-effective-flags.txt"}
         (out / "index.json").write_text(json.dumps(report, indent=2) + "\n")
     (out / "index.json").write_text(json.dumps(report, indent=2) + "\n")
 

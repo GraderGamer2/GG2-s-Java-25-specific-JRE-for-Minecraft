@@ -11,7 +11,9 @@
 - [x] Verify R2 build, all release gates and publication (run 47523708839).
 - [x] Implement consolidated R3: HotSpot IPA/vector/alignment/loop passes, AWT/fontmanager LTO, scoped jimage semantic interposition, source/Docker/exact JDK caches, demo omission, placeholder removal, targeted jtreg, graphical smoke and local runtime/compiler tuning harness.
 - [x] Verify R3 source compilation, native flags, zlib-ng tests and runtime/graphical smoke (run 47527830780).
-- [ ] Verify R3 targeted jtreg and publication after harness version repair; actual Minecraft and R1/R2/R3 comparison.
+- [x] Verify R3 targeted jtreg and publication (run 47530238031).
+- [x] Implement R4: remaining six native libraries plus splashscreen LTO, IPA-PTA for AWT/fontmanager and new libraries, eligible generic zlib-ng LTO, no-PLT, packed ELF relocations, expanded image tests and experimental toolchain/runtime/size comparisons.
+- [ ] Verify R4 build, native/ELF audits, regression gates and real Minecraft performance.
 - [x] Implement targeted upstream jtreg tests for ZIP, C2 arraycopy, ZGC pretouch and explicit logging; graphical Xvfb smoke.
 - [ ] Verify jtreg execution; add broader tier1 tests, including any intentionally changed quiet-default logging expectations.
 - [ ] Test in Freesm/Cleanroom on real Ryzen 7 7735HS (LWJGL, Celeritas, Distant Horizons, TimeWalk, mods, resource packs).
@@ -36,3 +38,10 @@ R1 and R2 are published; R1 owner-confirmed. R3 combined candidate includes ever
 - Run tune.py on 7735HS for prefetch, C2 thresholds, vector widths, alignment, code cache, collector and pretouch options; use matching modpack/world and assess actual frame times. Add inlining and disassembly profiling, allocator A/B with optional user-local libraries, GC barrier profiling and AOT/CDS modpack experiments. No source-level C2 cost model, register allocation, or GC barrier changes without evidence; retain exact upstream Java semantics. Further debug/native-module pruning and image compression require dependency/latency audit. All experiments stay in the same roadmap, not promised as R4–R6.
 
 R3 provides executable experiments for allocator preload, class-only AOT/CDS (method-profile recording/replay disabled), GCC 15+ incremental LTO, alternative local jlink compression, inlining/unrolling/vector/arraycopy flags, Linux perf and JIT/GC/code-cache diagnostics. Actual target-system execution/analysis and source-level changes informed by it remain open. Full tier1 still outstanding; targeted jtreg is a release gate.
+
+## R4 remaining measurement gates
+
+- R4 expands LTO to libverify, libjli, libjavajpeg, liblcms, libawt_xawt, libawt_headless and libsplashscreen. Retain upstream O2/SIZE for XAWT/headless/splashscreen; generic zlib-ng LTO preserves ISA-specific -fno-lto safeguards. Validate actual packed DT_RELR and no-PLT compiler flags. No claim that all possible native libraries have been optimized.
+- Use local GCC source build helper for 15/16 from independently verified archives in Debian 13; compare complete JREs and runtime libstdc++ dependencies. Release GCC 14 remains until measured. Use local O2, jlink compression and minimal-debug experiments. Evaluate generated-code instruction costs/register allocation, GC barriers, allocation fast paths, allocator, huge pages and thread contention from real 7735HS profiling. Source-level JIT/GC modifications and further pruning remain unresolved until justified by evidence. No speculative defaults or unsafe semantics. Full tier1 and real Minecraft FPS/frametime validation remain open.
+
+R4 also provides sequential full-build comparison runner (GCC 14/15/16, O2/O3, incremental LTO, minimal debug, jlink compression, full tier1 opt-in). It is implemented, not executed. Full tier1 support may require native test dependencies; do not mark passed before actual test reports. Runtime tuning captures effective flags for inspection. Physical profiling and source changes remain open.

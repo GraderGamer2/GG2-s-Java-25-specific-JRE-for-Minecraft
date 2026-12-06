@@ -86,6 +86,18 @@ public final class Smoke {
         check(decoded != null && decoded.getWidth() == image.getWidth()
                 && decoded.getRGB(0, 0) == image.getRGB(0, 0), "PNG decode");
         check(java.text.NumberFormat.getNumberInstance(Locale.US).format(1234.5).equals("1,234.5"), "US locale");
+        BufferedImage rgb = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        Graphics2D rgbGraphics = rgb.createGraphics();
+        rgbGraphics.setColor(new Color(40, 100, 160));
+        rgbGraphics.fillRect(0, 0, 32, 32);
+        rgbGraphics.dispose();
+        var jpeg = new ByteArrayOutputStream();
+        check(ImageIO.write(rgb, "jpeg", jpeg), "JPEG encode");
+        var jpegImage = ImageIO.read(new ByteArrayInputStream(jpeg.toByteArray()));
+        check(jpegImage != null && jpegImage.getWidth() == 32 && jpegImage.getHeight() == 32, "JPEG decode");
+        var cs = java.awt.color.ColorSpace.getInstance(java.awt.color.ColorSpace.CS_LINEAR_RGB);
+        var converted = new java.awt.image.ColorConvertOp(cs, null).filter(rgb, null);
+        check(converted.getWidth() == 32 && converted.getHeight() == 32, "LCMS color conversion");
         check(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames().length > 0, "fonts");
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
              Socket client = new Socket(InetAddress.getLoopbackAddress(), server.getLocalPort());

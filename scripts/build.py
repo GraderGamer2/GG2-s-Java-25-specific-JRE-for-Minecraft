@@ -21,7 +21,12 @@ LOCK = json.loads((ROOT / "upstream.json").read_text())
 ZLIB_SOURCE = WORK / "zlib-ng"
 ZLIB_BUILD = WORK / "zlib-build"
 ZLIB_INSTALL = WORK / "zlib-install"
-NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "libfontmanager")
+NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "libfontmanager",
+              "libverify", "libjli", "libjavajpeg", "liblcms", "libawt_xawt",
+              "libawt_headless", "libsplashscreen")
+NATIVE_LINK_OPT = {"libawt_xawt": "-O2", "libawt_headless": "-O2", "libsplashscreen": "-Os"}
+O2_EXPERIMENT = os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1"
+RELR = "-Wl,-z,pack-relative-relocs"
 HOTSPOT_EXTRA = ("-fipa-pta", "-mprefer-vector-width=256", "-falign-functions=32",
                  "-falign-loops=32", "-floop-nest-optimize")
 CACHE = ROOT / ".cache"
@@ -90,7 +95,11 @@ def build_zlib():
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=" + CC,
         "-DCMAKE_CXX_COMPILER=" + CXX, "-DCMAKE_INSTALL_PREFIX=" + str(ZLIB_INSTALL),
         "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
-        "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG " + CPU,
+        # CMake upstream disables IPO with runtime dispatch. Explicitly enable
+        # LTO on generic code without removing per-ISA -fno-lto safeguards.
+        "-DCMAKE_C_FLAGS=-O3 " + CPU + " -fno-plt -flto=auto -fipa-pta -ffat-lto-objects",
+        "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG",
+        "-DCMAKE_EXE_LINKER_FLAGS=-flto=auto -fipa-pta -fno-plt " + RELR,
         "-DBUILD_SHARED_LIBS=OFF", "-DZLIB_COMPAT=ON",
         "-DWITH_NATIVE_INSTRUCTIONS=OFF", "-DWITH_RUNTIME_CPU_DETECTION=ON",
         "-DWITH_AVX512=OFF", "-DWITH_AVX512VNNI=OFF", "-DWITH_VPCLMULQDQ=OFF",
@@ -107,7 +116,23 @@ def build_zlib():
     require(commands and all("-march=znver3" in c and "-march=native" not in c
                              for c in commands if ".c " in c or c.endswith(".c")),
             "Unexpected zlib-ng CPU targeting")
-    return {"pin": pin, "compile_commands": len(commands), "tests": "passed"}
+    zunits = [entry for entry in entries
+              if "CMakeFiles/zlib-ng.dir/" in entry.get("command", " ".join(entry.get("arguments", [])))]
+    require(zunits, "No zlib-ng library compile units")
+    def lto_enabled(entry):
+        command = entry.get("command", " ".join(entry.get("arguments", [])))
+        flags = re.findall(r"(?<!\S)(?:-flto(?:=[^\s]+)?|-fno-lto)(?!\S)", command)
+        return bool(flags and flags[-1].startswith("-flto"))
+    enabled = [entry for entry in zunits if lto_enabled(entry)]
+    require(enabled, "No effective zlib-ng LTO compile units")
+    require(all("-fno-plt" in entry.get("command", " ".join(entry.get("arguments", [])))
+                for entry in zunits), "zlib-ng missing native no-PLT flags")
+    # Ensure archive actually contains GCC LTO sections, not only requested flags.
+    sections = run("readelf", "-SW", ZLIB_INSTALL / "lib/libz.a", capture=True)
+    require(".gnu.lto_" in sections, "zlib-ng archive missing LTO intermediate code")
+    return {"pin": pin, "compile_commands": len(commands), "lto_units": len(enabled),
+            "library_units": len(zunits), "non_lto_files": [e["file"] for e in zunits if not lto_enabled(e)],
+            "tests": "passed"}
 
 
 def prepare():
@@ -117,10 +142,19 @@ def prepare():
     require(required <= flags, "Runner lacks required CPU features: " + str(required - flags))
     require(int(run(CC, "-dumpversion", capture=True).strip().split(".")[0]) >= 14,
             "GCC 14 or newer required")
+    require(not (O2_EXPERIMENT and os.environ.get("GITHUB_ACTIONS")), "O2 trial is local only")
     for path in (SOURCE, BOOT, DIST):
         if path.exists():
             shutil.rmtree(path)
         path.mkdir(parents=True)
+    # Fail before compiling OpenJDK if the target loader/toolchain cannot
+    # produce and run a packed-relocation binary.
+    probe_src = WORK / "relr-probe.c"
+    probe_bin = WORK / "relr-probe"
+    probe_src.write_text("static int x=42; int *volatile p=&x; int main(void){return *p!=42;}\n")
+    run(CC, "-O2", "-fPIE", "-pie", "-fno-plt", RELR, probe_src, "-o", probe_bin)
+    require("(RELR)" in run("readelf", "-d", probe_bin, capture=True), "RELR preflight missing DT_RELR")
+    run(probe_bin)
     archive = WORK / "boot.tar.gz"
     if not archive.exists() or sha256(archive) != META["boot_sha256"]:
         run("curl", "--fail", "--location", "--retry", "4", "--output", archive, META["boot_url"])
@@ -162,8 +196,12 @@ def audit(build):
     def cpu_ok(command):
         return (last_flag(command, r"-march=[\w+.-]+") == "-march=znver3"
                 and last_flag(command, r"-mtune=[\w+.-]+") == "-mtune=znver3")
+    def opt(command, expected):
+        return last_flag(command, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)") == expected
     def o3(command):
-        return last_flag(command, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)") == "-O3"
+        return opt(command, "-O3")
+    def target_opt(command):
+        return opt(command, "-O2" if O2_EXPERIMENT else "-O3")
     def compiles(fragment):
         # Assembly is not compiled through the C/C++ LTO pipeline. Audit
         # actual C/C++ translation units, not assembly or PCH generation.
@@ -174,16 +212,16 @@ def audit(build):
     require(jvm, "No HotSpot compile commands captured")
     require(all(cpu_ok(c) and "-flto=auto" in c for p, c in jvm),
             "A HotSpot compile command lacks effective Zen 3 targeting or LTO")
-    require(all(all(flag in c for flag in HOTSPOT_EXTRA) for p, c in jvm),
+    require(all(all(flag in c for flag in (*HOTSPOT_EXTRA, "-fno-plt")) for p, c in jvm),
             "HotSpot advanced compile flags missing")
-    require(sum(o3(c) for p, c in jvm) >= 0.95 * len(jvm),
+    require(sum(target_opt(c) for p, c in jvm) >= 0.95 * len(jvm),
             "Unexpected effective HotSpot optimization level")
     links = [(p, c) for p, c in commands if "libjvm" in p and "_run_ld.cmdline" in p]
-    require(any(cpu_ok(c) and o3(c) and "-flto=auto" in c and "--gc-sections" in c
-                and all(flag in c for flag in HOTSPOT_EXTRA) for p, c in links), "HotSpot linker lacks required optimization")
+    require(any(cpu_ok(c) and target_opt(c) and "-flto=auto" in c and "--gc-sections" in c
+                and all(flag in c for flag in (*HOTSPOT_EXTRA, "-fno-plt", RELR)) for p, c in links), "HotSpot linker lacks required optimization")
     for library in ("libzip", "libjimage"):
         selected = compiles(library)
-        require(selected and any(cpu_ok(c) and o3(c) for p, c in selected),
+        require(selected and any(cpu_ok(c) and target_opt(c) for p, c in selected),
                 "No effective O3 Zen 3 compile command for " + library)
     native_report = {}
     for library in NATIVE_LTO:
@@ -191,14 +229,14 @@ def audit(build):
         units = [(p, c) for p, c in compiles(library) if library in Path(p).parts]
         native_links = [(p, c) for p, c in commands
                         if library in Path(p).parts and "_run_ld.cmdline" in p]
-        required_flags = ["-flto=auto"]
-        if library not in ("libawt", "libfontmanager"):
-            required_flags.append("-fipa-pta")
+        required_flags = ["-flto=auto", "-fipa-pta", "-fno-plt"]
         if library == "libjimage":
             required_flags.append("-fno-semantic-interposition")
         require(units and all(cpu_ok(c) and all(flag in c for flag in required_flags)
                               for p, c in units), "Missing native LTO flags for " + library)
-        require(any(cpu_ok(c) and o3(c) and all(flag in c for flag in required_flags)
+        expected_opt = NATIVE_LINK_OPT.get(library, "-O2" if O2_EXPERIMENT else "-O3")
+        require(any(cpu_ok(c) and opt(c, expected_opt)
+                    and all(flag in c for flag in (*required_flags, RELR))
                     for p, c in native_links), "Missing native LTO linker flags for " + library)
         native_report[library] = {"compile_units": len(units),
                                   "o3_units": sum(o3(c) for p, c in units),
@@ -212,6 +250,7 @@ def audit(build):
               "sample_commands": {p: c for p, c in selected[:5] + links},
               "selected_library_commands": {p: c for p, c in compiles("libzip")[:2] + compiles("libjimage")[:2]}}
     report["additional_native_lto"] = native_report
+    report["native_opt_experiment"] = "O2" if O2_EXPERIMENT else "O3"
     return report
 
 
@@ -224,7 +263,9 @@ def cache_identity(tree):
               "cxx": run(CXX, "--version", capture=True),
               "build_script": sha256(Path(__file__)),
               "patch_script": sha256(ROOT / "scripts/patch.py")}
-    if os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
+    if any(os.environ.get(name) == "1" for name in (
+            "GG2_EXPERIMENTAL_INCREMENTAL_LTO", "GG2_EXPERIMENTAL_NATIVE_O2",
+            "GG2_EXPERIMENTAL_TIER1", "GG2_EXPERIMENTAL_MINIMAL_DEBUG")):
         return None
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
@@ -270,8 +311,8 @@ def build_runtime(tree):
     args = ["bash", "configure", "--with-conf-name=gg2", "--with-boot-jdk=" + str(BOOT),
             "--with-debug-level=release", "--with-jvm-variants=server", "--with-toolchain-type=gcc",
             "--with-build-user=gg2",
-            "--with-extra-cflags=" + CPU, "--with-extra-cxxflags=" + CPU,
-            "--with-extra-ldflags=" + CPU,
+            "--with-extra-cflags=" + CPU + " -fno-plt", "--with-extra-cxxflags=" + CPU + " -fno-plt",
+            "--with-extra-ldflags=" + CPU + " -fno-plt " + RELR,
             "--with-jvm-features=link-time-opt,-opt-size",
             "--enable-linktime-gc", "--with-native-debug-symbols=none", "--with-zlib=system",
             "--with-version-string=" + META["tag"].removeprefix("jdk-") + "-gg2",
@@ -279,6 +320,10 @@ def build_runtime(tree):
             "--with-jobs=" + str(jobs)]
     if os.environ.get("CCACHE_DIR"):
         args.append("--enable-ccache")
+    if os.environ.get("GG2_EXPERIMENTAL_TIER1") == "1":
+        require(not os.environ.get("GITHUB_ACTIONS"), "Full tier1 trial is local only")
+        jtreg = json.loads((WORK / "jtreg-preflight.json").read_text())["jar"]
+        args.append("--with-jtreg=" + str(Path(jtreg).parent.parent))
     # GCC 15+ only; experimental local linking option, never a release default.
     if os.environ.get("GG2_EXPERIMENTAL_INCREMENTAL_LTO") == "1":
         require(not os.environ.get("GITHUB_ACTIONS"), "Incremental LTO experiment is local only")
@@ -307,7 +352,11 @@ def build_runtime(tree):
             report["ccache_stats"] = run("ccache", "--show-stats", capture=True)
     report["compiled_jdk_identity"] = identity
     require((jdk / "bin/jlink").is_file(), "JDK image missing jlink")
-    modules = sorted(p.stem for p in (jdk / "jmods").glob("*.jmod") if p.stem not in EXCLUDED)
+    excluded = set(EXCLUDED)
+    if os.environ.get("GG2_EXPERIMENTAL_MINIMAL_DEBUG") == "1":
+        require(not os.environ.get("GITHUB_ACTIONS"), "Debug module pruning is local only")
+        excluded.update(("jdk.jdi", "jdk.jdwp.agent", "jdk.internal.le", "jdk.internal.opt"))
+    modules = sorted(p.stem for p in (jdk / "jmods").glob("*.jmod") if p.stem not in excluded)
     require({"java.desktop", "java.instrument", "jdk.unsupported", "jdk.zipfs",
              "jdk.compiler", "jdk.crypto.ec", "jdk.jfr", "jdk.attach"} <= set(modules),
             "Required modules missing from JDK")
@@ -349,6 +398,26 @@ def build_runtime(tree):
     require(not (runtime / "bin/javac").exists(), "Compiler executable shipped")
     require((runtime / "lib/server/libjvm.so").is_file(), "Missing server JVM")
     report["runtime_modules"] = run(runtime / "bin/java", "--list-modules", capture=True).splitlines()
+    # Record RELR presence and size per shipped ELF; require it in the large JVM.
+    elf_report = {}
+    for path in sorted(runtime.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) != b"\x7fELF":
+                continue
+        tags = run("readelf", "-d", path, capture=True)
+        sizes = re.findall(r"\(RELRSZ\)\s+(\d+)", tags)
+        elf_report[str(path.relative_to(runtime))] = {"bytes": path.stat().st_size,
+                                                       "relr": "(RELR)" in tags,
+                                                       "relr_bytes": int(sizes[0]) if sizes else 0}
+    require(elf_report.get("lib/server/libjvm.so", {}).get("relr"),
+            "Pack-relative-relocs did not produce DT_RELR in HotSpot")
+    report["elf_relocations"] = elf_report
+    report["minimal_debug_experiment"] = excluded != EXCLUDED
+    report["requested_excluded_modules"] = sorted(excluded)
+    report["excluded_modules_reintroduced_by_dependencies"] = sorted(
+        excluded.intersection(entry.split("@", 1)[0] for entry in report["runtime_modules"]))
     report["configure"] = args
     return jdk, runtime, report, identity
 
@@ -366,6 +435,10 @@ def main():
     if not report["compiled_jdk_cache_hit"]:
         store_jdk(jdk, identity, report)
     run("python3", ROOT / "scripts/regression.py", SOURCE, jdk, WORK)
+    if os.environ.get("GG2_EXPERIMENTAL_TIER1") == "1":
+        require(not report["compiled_jdk_cache_hit"], "Tier1 requires a local configured build")
+        run("make", "CONF=gg2", "JOBS=2", "test", "TEST=tier1", "JTREG=JOBS=2", cwd=SOURCE)
+        report["local_tier1"] = "passed"
     report.update(META)
     report["patched_source_tree"] = tree
     report["gcc"] = run(CC, "--version", capture=True)

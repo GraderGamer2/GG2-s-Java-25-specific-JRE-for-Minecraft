@@ -34,7 +34,7 @@ for module in jdk.localedata jdk.editpad jdk.internal.ed jdk.jstatd jdk.hotspot.
     if grep -q "^$module@" "$tmp/modules"; then echo "Unexpected module: $module" >&2; exit 1; fi
 done
 test -f "$jre/lib/libawt_xawt.so"
-for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libawt.so" "$jre/lib/libfontmanager.so" "$jre/lib/libjava.so" "$jre/lib/libzip.so" "$jre/lib/libjimage.so" "$jre/lib/libnio.so" "$jre/lib/libnet.so"; do
+for lib in "$jre/lib/server/libjvm.so" "$jre/lib/libawt_xawt.so" "$jre/lib/libawt.so" "$jre/lib/libfontmanager.so" "$jre/lib/libjava.so" "$jre/lib/libzip.so" "$jre/lib/libjimage.so" "$jre/lib/libnio.so" "$jre/lib/libnet.so" "$jre/lib/libverify.so" "$jre/lib/libjli.so" "$jre/lib/libjavajpeg.so" "$jre/lib/liblcms.so" "$jre/lib/libawt_headless.so" "$jre/lib/libsplashscreen.so"; do
     # Standalone ldd does not inherit the JVM's already-loaded libjvm.so.
     # Resolve dependencies using only the packaged Java library directories
     # plus the system loader defaults. Do not change the launch environment.

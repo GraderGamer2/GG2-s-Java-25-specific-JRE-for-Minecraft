@@ -11,7 +11,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GROUPS = {
     "jdk": ["java/util/zip/DeInflate.java", "java/util/zip/FlaterTest.java",
-            "java/util/zip/DeflaterDictionaryTests.java"],
+            "java/util/zip/DeflaterDictionaryTests.java",
+            "javax/imageio/plugins/jpeg/CompressionVals.java",
+            "javax/imageio/plugins/jpeg/ReadAsGrayTest.java",
+            "java/awt/color/ICC_Profile/ExpectedNPEOnNull.java"],
     "hotspot/jtreg": ["compiler/arraycopy/TestArrayCopyConjoint.java",
                       "compiler/arraycopy/TestArrayCopyDisjoint.java",
                       "gc/z/TestAlwaysPreTouch.java",

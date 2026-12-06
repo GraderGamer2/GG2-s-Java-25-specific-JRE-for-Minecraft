@@ -22,3 +22,5 @@ Initial user settings: `-Xms8G -Xmx8G -XX:+UseZGC -XX:+UseCompactObjectHeaders`.
 ## Status
 
 R1 successfully published after CI run 47519500409, and the owner reports Minecraft works. Keep R1 as the known-working fallback. R2 passed CI and was published (run 47523708839). R3 is a combined experimental candidate adding AWT/fontmanager LTO, HotSpot IPA/alignment/vector/loop passes, scoped libjimage interposition, additional cache layers, targeted upstream regression tests, and runtime/compiler A/B tools; compiled and passed native/runtime/graphical smoke checks in run 47527830780; upstream regression execution and publication pending after harness repair. No measured FPS gains claimed.
+
+R4 candidate: expands native LTO/IPA and enables no-PLT and packed ELF relative relocations (Debian 13 loader target), eligible zlib-ng LTO with ISA safeguards, and additional test/benchmark coverage. R3 remains published and passed CI. R4 is not validated at authoring time; no physical-machine performance claims. See roadmap for unresolved source-level C2/GC and GCC toolchain work.
