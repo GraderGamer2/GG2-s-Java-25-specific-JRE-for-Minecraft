@@ -23,12 +23,19 @@ ZLIB_BUILD = WORK / "zlib-build"
 ZLIB_INSTALL = WORK / "zlib-install"
 NATIVE_LTO = ("libjava", "libzip", "libjimage", "libnet", "libnio", "libawt", "libfontmanager",
               "libverify", "libjli", "libjavajpeg", "liblcms", "libawt_xawt",
-              "libawt_headless", "libsplashscreen")
-NATIVE_LINK_OPT = {"libawt_xawt": "-O2", "libawt_headless": "-O2", "libsplashscreen": "-Os"}
+              "libawt_headless", "libsplashscreen", "libinstrument", "libmanagement",
+              "libprefs", "libattach", "libmanagement_ext", "libmanagement_agent",
+              "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss",
+              "libjaas", "libdt_socket", "libjdwp", "libmlib_image", "libjawt")
+NATIVE_LINK_OPT = {name: "-O2" for name in (
+    "libawt_xawt", "libawt_headless", "libinstrument", "libattach", "libmanagement_agent",
+    "libextnet", "libjsound", "libj2pkcs11", "libj2pcsc", "libj2gss", "libjaas",
+    "libdt_socket", "libjdwp", "libjawt")}
+NATIVE_LINK_OPT["libsplashscreen"] = "-Os"
 O2_EXPERIMENT = os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1"
 RELR = "-Wl,-z,pack-relative-relocs"
 HOTSPOT_EXTRA = ("-fipa-pta", "-mprefer-vector-width=256", "-falign-functions=32",
-                 "-falign-loops=32", "-floop-nest-optimize")
+                 "-falign-loops=32", "-floop-nest-optimize", "-fdevirtualize-at-ltrans")
 CACHE = ROOT / ".cache"
 JDK_CACHE = CACHE / "compiled-jdk"
 CC = os.environ.get("CC", "gcc")
@@ -142,6 +149,16 @@ def prepare():
     require(required <= flags, "Runner lacks required CPU features: " + str(required - flags))
     require(int(run(CC, "-dumpversion", capture=True).strip().split(".")[0]) >= 14,
             "GCC 14 or newer required")
+    if os.environ.get("GITHUB_ACTIONS"):
+        expected = LOCK["release_compiler"]["version"]
+        require(run(CC, "-dumpfullversion", capture=True).strip() == expected
+                and run(CXX, "-dumpfullversion", capture=True).strip() == expected,
+                "Release requires exact GCC/G++ " + expected + "; no fallback")
+        require((ROOT / "ci/gcc16.sha512").read_text().split()[0] == LOCK["release_compiler"]["sha512"],
+                "Compiler archive lock mismatch")
+        require(Path(shutil.which(CC) or "").resolve() == Path("/opt/gg2-gcc/bin/gcc").resolve()
+                and Path(shutil.which(CXX) or "").resolve() == Path("/opt/gg2-gcc/bin/g++").resolve(),
+                "Unexpected release compiler path")
     require(not (O2_EXPERIMENT and os.environ.get("GITHUB_ACTIONS")), "O2 trial is local only")
     for path in (SOURCE, BOOT, DIST):
         if path.exists():
@@ -210,6 +227,9 @@ def audit(build):
                 and re.search(r"\.(?:c|cc|cpp)(?:[\s'\";]|$)", c)]
     jvm = compiles("libjvm")
     require(jvm, "No HotSpot compile commands captured")
+    if os.environ.get("GITHUB_ACTIONS"):
+        require(all("/opt/gg2-gcc/bin/" in command for _, command in jvm),
+                "HotSpot compile did not use GCC 16")
     require(all(cpu_ok(c) and "-flto=auto" in c for p, c in jvm),
             "A HotSpot compile command lacks effective Zen 3 targeting or LTO")
     require(all(all(flag in c for flag in (*HOTSPOT_EXTRA, "-fno-plt")) for p, c in jvm),
@@ -234,6 +254,9 @@ def audit(build):
             required_flags.append("-fno-semantic-interposition")
         require(units and all(cpu_ok(c) and all(flag in c for flag in required_flags)
                               for p, c in units), "Missing native LTO flags for " + library)
+        if os.environ.get("GITHUB_ACTIONS"):
+            require(all("/opt/gg2-gcc/bin/" in c for p, c in units),
+                    "Native library not compiled with GCC 16: " + library)
         expected_opt = NATIVE_LINK_OPT.get(library, "-O2" if O2_EXPERIMENT else "-O3")
         require(any(cpu_ok(c) and opt(c, expected_opt)
                     and all(flag in c for flag in (*required_flags, RELR))
@@ -251,6 +274,21 @@ def audit(build):
               "selected_library_commands": {p: c for p, c in compiles("libzip")[:2] + compiles("libjimage")[:2]}}
     report["additional_native_lto"] = native_report
     report["native_opt_experiment"] = "O2" if O2_EXPERIMENT else "O3"
+    coverage = {}
+    for path, command in compiles(""):
+        parts = Path(path).parts
+        key = next((x for x in reversed(parts[:-1]) if x.startswith("lib")), None)
+        if key is None:
+            key = "/".join(parts[:3])
+        row = coverage.setdefault(key, {"units": 0, "zen3": 0, "lto": 0,
+                                         "gcc16_path": 0, "levels": {}})
+        row["units"] += 1
+        row["zen3"] += int(cpu_ok(command))
+        row["lto"] += int("-flto=auto" in command and "-fno-lto" not in command)
+        row["gcc16_path"] += int("/opt/gg2-gcc/bin/" in command)
+        level = last_flag(command, r"(?<!\S)-O(?:[0-3sgz]|fast)(?!\S)") or "unspecified"
+        row["levels"][level] = row["levels"].get(level, 0) + 1
+    report["native_compile_coverage"] = coverage
     return report
 
 
@@ -310,7 +348,7 @@ def build_runtime(tree):
     jobs = min(2, os.cpu_count() or 1)
     args = ["bash", "configure", "--with-conf-name=gg2", "--with-boot-jdk=" + str(BOOT),
             "--with-debug-level=release", "--with-jvm-variants=server", "--with-toolchain-type=gcc",
-            "--with-build-user=gg2",
+            "--with-build-user=gg2", "--with-stdc++lib=static",
             "--with-extra-cflags=" + CPU + " -fno-plt", "--with-extra-cxxflags=" + CPU + " -fno-plt",
             "--with-extra-ldflags=" + CPU + " -fno-plt " + RELR,
             "--with-jvm-features=link-time-opt,-opt-size",
@@ -318,6 +356,8 @@ def build_runtime(tree):
             "--with-version-string=" + META["tag"].removeprefix("jdk-") + "-gg2",
             "--with-vendor-name=GG2", "--with-vendor-version-string=GG2-Zen3",
             "--with-jobs=" + str(jobs)]
+    if os.environ.get("GITHUB_ACTIONS"):
+        args += ["--with-toolchain-path=/opt/gg2-gcc/bin", "--disable-warnings-as-errors"]
     if os.environ.get("CCACHE_DIR"):
         args.append("--enable-ccache")
     if os.environ.get("GG2_EXPERIMENTAL_TIER1") == "1":
@@ -414,6 +454,29 @@ def build_runtime(tree):
     require(elf_report.get("lib/server/libjvm.so", {}).get("relr"),
             "Pack-relative-relocs did not produce DT_RELR in HotSpot")
     report["elf_relocations"] = elf_report
+    # Resolve versioned symbols against Debian 13 rather than private GCC.
+    env = os.environ.copy()
+    env.pop("LD_PRELOAD", None)
+    env.pop("LD_AUDIT", None)
+    env["LD_LIBRARY_PATH"] = str(runtime / "lib/server") + ":" + str(runtime / "lib")
+    dependency_report = {}
+    for relative in elf_report:
+        path = runtime / relative
+        dynamic_tags = run("readelf", "-d", path, capture=True)
+        if "(NEEDED)" not in dynamic_tags:
+            continue
+        output = subprocess.run(["/usr/bin/ldd", "-v", str(path)], env=env, check=True,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        require("not found" not in output and "/opt/gg2-gcc/" not in output,
+                "Missing Debian 13 dependency or compiler-prefix dependency: " + relative + "\n" + output)
+        require("/opt/gg2-gcc/" not in dynamic_tags, "Private compiler path in runtime ELF: " + relative)
+        dependency_report[relative] = output
+    report["debian_loader_audit"] = {"elfs": len(dependency_report), "status": "passed"}
+    (DIST / "native-dependencies.json").write_text(json.dumps(dependency_report, indent=2) + "\n")
+    if os.environ.get("GITHUB_ACTIONS"):
+        gcc_legal = runtime / "legal/gg2.gcc-runtime"
+        shutil.copytree(Path("/opt/gg2-gcc/share/gg2-provenance"), gcc_legal)
+        (gcc_legal / "source.json").write_text(json.dumps(LOCK["release_compiler"], indent=2) + "\n")
     report["minimal_debug_experiment"] = excluded != EXCLUDED
     report["requested_excluded_modules"] = sorted(excluded)
     report["excluded_modules_reintroduced_by_dependencies"] = sorted(
@@ -442,6 +505,9 @@ def main():
     report.update(META)
     report["patched_source_tree"] = tree
     report["gcc"] = run(CC, "--version", capture=True)
+    report["gcc_source"] = LOCK["release_compiler"] if os.environ.get("GITHUB_ACTIONS") else None
+    report["gcc_configuration"] = run(CC, "-v", capture=True)
+    run("python3", ROOT / "scripts/source-inventory.py", SOURCE, DIST / "source-inventory.json")
     report["g++"] = run(CXX, "--version", capture=True)
     report["jtreg"] = json.loads((WORK / "jtreg-result.json").read_text())
     report["linker"] = run("ld", "--version", capture=True)

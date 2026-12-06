@@ -2,7 +2,7 @@
   "baseline_tag": "jdk-25.0.5.1+2",
   "baseline_commit": "d748fac9683a445a8d76c40f132a83604df82efb",
   "baseline_boot_sha256": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
-  "revision": 4,
+  "revision": 5,
   "source_repository": "adoptium/jdk25u",
   "reference_repository": "openjdk/jdk25u",
   "release_repository": "adoptium/temurin25-binaries",
@@ -14,5 +14,10 @@
   "jtreg": {
     "version": "8.3+1",
     "base_url": "https://builds.shipilev.net/jtreg/"
+  },
+  "release_compiler": {
+    "version": "16.2.0",
+    "source": "https://gcc.gnu.org/pub/gcc/releases/gcc-16.2.0/gcc-16.2.0.tar.xz",
+    "sha512": "c51c30ca7422d0cbecf504b2e0f33c3aca31e0f90a76b65217f465163fa6fa17b3f5de39e145c47e5bab90ac0ce7fff3b03c8d553ae36e01faaea5a50f8648d1"
   }
 }

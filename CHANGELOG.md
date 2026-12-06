@@ -1,5 +1,11 @@
 # Changelog
 
+## R5 GCC 16.2.0 release candidate — unvalidated
+
+- Pin official GCC 16.2.0 SHA-512 and build C/C++ compiler in a separate cached Debian 13 Docker stage. Require exact compiler version and audit actual HotSpot/library compiler paths. Static C++ runtime selection and all dynamic ELF dependency versions checked against Debian 13, no private compiler prefix dependency. Warnings remain visible, but are not automatically fatal for the new compiler.
+- Add 16 native LTO/IPA targets to the R4 set, preserve upstream optimization levels; add HotSpot LTRANS devirtualization. Retain Zen 3 targeting, no-PLT, RELR, zlib-ng and existing test gates. Whole-source component and native definition inventory plus actual native compile coverage and dependency reports. No blanket source changes or forced JIT/GC tuning.
+- R4 was still running during development. R5 needs its own compiler build, CI and physical-machine validation. No performance claims.
+
 ## R4 consolidated native/linker batch — unvalidated
 
 - R3 passed targeted jtreg and was published (run 47530238031; 70,542,757 bytes).

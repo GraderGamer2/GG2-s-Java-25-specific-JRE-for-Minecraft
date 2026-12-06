@@ -44,10 +44,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/ccache
-          key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}
+          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}
           restore-keys: |
-            cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-
-            cc-zen3-
+            cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-
+            cc-gcc16-zen3-
       - name: Restore pinned source cache
         id: source-cache
         if: steps.resolve.outputs.build == 'true'
@@ -67,7 +67,7 @@ jobs:
           echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
           echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
           echo "apt_epoch=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-      - name: Build Debian 13 toolchain container
+      - name: Build pinned GCC 16.2.0 on Debian 13
         if: steps.resolve.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
@@ -80,8 +80,8 @@ jobs:
             HOST_UID=${{ steps.host.outputs.uid }}
             HOST_GID=${{ steps.host.outputs.gid }}
             APT_CACHE_EPOCH=${{ steps.host.outputs.apt_epoch }}
-          cache-from: type=gha,scope=gg2-java25-toolchain
-          cache-to: type=gha,scope=gg2-java25-toolchain,mode=max,ignore-error=true
+          cache-from: type=gha,scope=gg2-java25-gcc16-toolchain
+          cache-to: type=gha,scope=gg2-java25-gcc16-toolchain,mode=max,ignore-error=true
       - name: Fingerprint toolchain image
         id: toolchain
         if: steps.resolve.outputs.build == 'true'
@@ -130,7 +130,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/ccache
-          key: cc-zen3-${{ hashFiles('ci/Dockerfile', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
+          key: cc-gcc16-zen3-${{ hashFiles('ci/**', 'scripts/build.py', 'scripts/patch.py') }}-${{ steps.resolve.outputs.tag }}-failed-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save pinned source cache after failure
         if: failure() && steps.resolve.outputs.build == 'true' && steps.source-cache.outputs.cache-hit != 'true' && hashFiles('.cache/source/openjdk.git/HEAD', '.cache/source/zlib-ng.git/HEAD') != ''
         continue-on-error: true
@@ -168,4 +168,4 @@ jobs:
           gh release create "$RELEASE" dist/* --target "$GITHUB_SHA" \
             --title "$RELEASE | Ryzen 7 7735HS Minecraft JRE" \
             --prerelease --latest=false \
-            --notes "Unofficial Zen 3 Java 25 build. Compiler-command audit, JVM smoke tests and targeted jtreg tests passed. Actual Cleanroom/Minecraft compatibility and Ryzen 7 7735HS performance are not yet validated. Includes matching modified OpenJDK source, build instructions, and SHA-256 checksums."
+            --notes "Unofficial Zen 3 Java 25 build, compiled with pinned GCC 16.2.0. Compiler-command audit, JVM smoke tests and targeted jtreg tests passed. Actual Cleanroom/Minecraft compatibility and Ryzen 7 7735HS performance are not yet validated. Includes matching modified OpenJDK source, build instructions, and SHA-256 checksums."

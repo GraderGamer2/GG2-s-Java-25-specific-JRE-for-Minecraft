@@ -90,18 +90,40 @@ def main(root):
     for name in ("BUILD_LIBJAVAJPEG", "BUILD_LIBLCMS"):
         enable_library_lto(fonts, name)
     enable_library_lto(fonts, "BUILD_LIBSPLASHSCREEN", explicit_cxx=True, link_opt="-Os")
+    # Preserve upstream optimization levels and platform-specific flags.
+    enable_library_lto(fonts, "BUILD_LIBMLIB_IMAGE")
+    enable_library_lto(awt, "BUILD_LIBJAWT", explicit_cxx=True, link_opt="-O2")
+    module_targets = (
+        ("java.instrument", "BUILD_LIBINSTRUMENT", "-O2"),
+        ("java.management", "BUILD_LIBMANAGEMENT", "-O3"),
+        ("java.prefs", "BUILD_LIBPREFS", "-O3"),
+        ("jdk.attach", "BUILD_LIBATTACH", "-O2"),
+        ("jdk.management", "BUILD_LIBMANAGEMENT_EXT", "-O3"),
+        ("jdk.management.agent", "BUILD_LIBMANAGEMENT_AGENT", "-O2"),
+        ("jdk.net", "BUILD_LIBEXTNET", "-O2"),
+        ("java.desktop", "BUILD_LIBJSOUND", "-O2"),
+        ("jdk.crypto.cryptoki", "BUILD_LIBJ2PKCS11", "-O2"),
+        ("java.smartcardio", "BUILD_LIBJ2PCSC", "-O2"),
+        ("java.security.jgss", "BUILD_LIBJ2GSS", "-O2"),
+        ("jdk.security.auth", "BUILD_LIBJAAS", "-O2"),
+        ("jdk.jdwp.agent", "BUILD_LIBDT_SOCKET", "-O2"),
+        ("jdk.jdwp.agent", "BUILD_LIBJDWP", "-O2"),
+    )
+    for module, target, opt in module_targets:
+        enable_library_lto(root / "make/modules" / module / "Lib.gmk", target, link_opt=opt)
     # Local A/B build only, preserving intentional LOW/SIZE and per-file flags.
     if os.environ.get("GG2_EXPERIMENTAL_NATIVE_O2") == "1":
         if os.environ.get("GITHUB_ACTIONS"):
             raise RuntimeError("O2 experiment is local only")
         for key in ("C_O_FLAG_HIGHEST_JVM", "C_O_FLAG_HIGHEST", "C_O_FLAG_HI"):
             replace_once(flags, key + '="-O3"', key + '="-O2"')
-        for path in (core, base_libs, awt, fonts):
+        for path in {core, base_libs, awt, fonts, *(
+                root / "make/modules" / module / "Lib.gmk" for module, _, _ in module_targets)}:
             text = path.read_text()
             path.write_text(text.replace("LDFLAGS_linux := -O3 -flto=auto",
                                          "LDFLAGS_linux := -O2 -flto=auto"))
     jvm = root / "make/hotspot/lib/JvmFeatures.gmk"
-    advanced = "-fipa-pta -mprefer-vector-width=256 -falign-functions=32 -falign-loops=32 -floop-nest-optimize"
+    advanced = "-fipa-pta -mprefer-vector-width=256 -falign-functions=32 -falign-loops=32 -floop-nest-optimize -fdevirtualize-at-ltrans"
     replace_once(jvm, "-fno-fat-lto-objects\n", "-fno-fat-lto-objects " + advanced + "\n")
     replace_once(jvm, "        -fuse-linker-plugin -fno-strict-aliasing\n",
                  "        -fuse-linker-plugin -fno-strict-aliasing " + advanced + "\n")
@@ -121,7 +143,7 @@ def main(root):
                  "// GG2: unified logging is opt-in; explicit -Xlog remains supported.")
     replace_once(log, "ts->set_output_level(StdoutLog, LogLevel::Default);",
                  "ts->set_output_level(StdoutLog, LogLevel::Off);")
-    print("Applied R4 expanded native LTO/IPA, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
+    print("Applied R5 expanded runtime native LTO/IPA, HotSpot compiler passes, private zlib-ng and quiet logging patches.")
 
 
 if __name__ == "__main__":

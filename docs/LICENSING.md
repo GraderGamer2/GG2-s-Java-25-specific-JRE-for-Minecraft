@@ -5,3 +5,5 @@ OpenJDK is distributed under GPL version 2 with the Classpath Exception where ap
 Optional private-only cleanup: run `bash scripts/remove-private-legal.sh /absolute/path/to/extracted-gg2-java25-zen3-minecraft` only for a personal installation. Never redistribute that stripped installation; the published artifacts retain legal notices.
 
 R2 includes private static zlib-ng (zlib license); the pinned dependency source and LICENSE.md are bundled in corresponding-source and runtime legal/gg2.zlib-ng respectively. Do not remove these notices from public artifacts.
+
+GCC 16.2.0 built from unmodified official source in CI, not distributed as a compiler executable in the JRE. Preserve GCC COPYING files (including runtime library exception) and exact upstream source URL/digest under legal/gg2.gcc-runtime. See https://www.gnu.org/licenses/gcc-exception-3.1.html. Keep full corresponding OpenJDK and zlib-ng source distribution as before.
