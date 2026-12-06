@@ -28,3 +28,5 @@ R4 candidate: expands native LTO/IPA and enables no-PLT and packed ELF relative 
 R5 candidate: release compiler pinned to GCC/G++ 16.2.0 (latest stable GCC 16 at authoring time), built from checksum-verified official source on Debian 13. Broadens native LTO to 30 library targets and adds HotSpot LTRANS devirtualization, source/build coverage inventory and loader-version dependency auditing. R5 is not validated at authoring time; no GCC 14 release fallback. See roadmap.
 
 R6 staged candidate (not built at authoring time): GCC 16.2.0 remains mandatory. Add SCTP, AVX2 SIMD sort, optional bundled FreeType and optional fallback-linker LTO, preserving AVX512 non-LTO dispatch code. GCC incremental LTO cache and verified distribution artifact fallback. Main/release builds must not be triggered from the staging branch.
+
+R6 was promoted to main at the owner's request, superseding R5; release remains conditional on CI and physical-machine testing.

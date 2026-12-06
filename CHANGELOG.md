@@ -69,3 +69,5 @@
 R3 supplemental tooling (same consolidated commit): opt-in local allocator comparison, JIT/GC/perf profiling, application CDS and class-only AOT without method-profile training/replay, local jlink compression and GCC 15+ incremental LTO experiments. Weekly apt cache refresh. No speculative runtime defaults or global allocator changes.
 
 R4 supplemental tooling in the same batch: isolated sequential full JRE variant runner, opt-in full tier1 build/test, effective JVM flag capture and report any excluded modules restored by jlink dependency closure.
+
+R6 promoted directly at owner request; supersede R5 with a single main push. No claims of successful compilation yet.

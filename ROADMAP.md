@@ -63,3 +63,5 @@ R4 also provides sequential full-build comparison runner (GCC 14/15/16, O2/O3, i
 - [ ] Measure incremental LTO partitioning effects, actual cache hits, and physical Minecraft FPS/frame-time results. Additional C2/GC source optimization remains dependent on real profiles. System FreeType is unchanged; fallback linker is normally off. Keep libjsig/libsyslookup behavior intact and no global AVX512/unsafe math flags.
 
 Additional R6 gate: forced AVX2 ZGC + compact headers smoke invocation with exact primitive-sort contents against independent object-sort reference. Actual intrinsic selection and physical Minecraft validation still require measurement.
+
+Owner authorized direct R6 promotion, skipping R5 (run 47653676709). Explicit supersede marker requests cancellation of the previous run in the same concurrency group; ordinary builds retain non-cancelling behavior. R6 now requires actual CI validation.

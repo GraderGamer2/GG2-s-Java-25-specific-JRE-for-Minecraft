@@ -15,7 +15,8 @@ permissions:
   contents: read
 concurrency:
   group: java25-release
-  cancel-in-progress: false
+  # Explicit supersede marker only; ordinary pushes and scheduled checks wait.
+  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[supersede]') }}
 jobs:
   build:
     runs-on: ubuntu-latest

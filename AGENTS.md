@@ -11,3 +11,5 @@ R4: owner requests remaining native optimizations in one consolidated batch, exp
 Owner requires latest stable GCC 16 (pinned 16.2.0 as of 2026-12-06) for release, not optional GCC 14 fallback. Build compiler from verified upstream source on Debian 13, never import unstable ABI. Keep compiler and source/actual command inventory reports, and distinguish full-source inventory from semantic review. Never claim unrun builds or benchmark results. R4 existing run is left intact; one consolidated R5 push only. Preserve existing game settings, no PGO.
 
 R6 is staged on a non-main branch at the owner's request before another build. Do not merge or trigger workflows until owner explicitly authorizes next build. Review current R5 result and rebase if needed. Keep all performance claims conditional on actual testing. R4 compilation and regression gates passed but publishing failed HTTP 403; use verified artifact fallback in next build, not repeated blind runs.
+
+Owner authorized R6 release build. The explicit [supersede] commit marker is reserved for owner-authorized replacement of an active build; normal commits must not use it.
